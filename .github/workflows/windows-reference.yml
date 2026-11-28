@@ -11,8 +11,15 @@ permissions:
 
 jobs:
   reference:
-    runs-on: windows-2025
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2022, windows-2025]
+        launch: [default, app]
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 12
+    env:
+      REFERENCE_LAUNCH_MODE: ${{ matrix.launch }}
     steps:
       - name: Assemble the pinned official deployment
         shell: python
@@ -97,15 +104,20 @@ jobs:
               deployment = 'version-2c6fd5e09aaf4cfa'
               executableSha256 = (Get-FileHash $executable -Algorithm SHA256).Hash.ToLowerInvariant()
               os = [Environment]::OSVersion.VersionString
+              launchMode = $env:REFERENCE_LAUNCH_MODE
+              interactiveDesktop = [Environment]::UserInteractive
+              videoControllers = @(Get-CimInstance Win32_VideoController | Select-Object Name, DriverVersion, VideoModeDescription)
               signatureStatus = (Get-AuthenticodeSignature $executable).Status.ToString()
               signedIn = $false
               emulatorUsed = $false
               captures = @()
           }
-          $process = Start-Process $executable -ArgumentList '-app' -WorkingDirectory $directory -PassThru
+          $launch = @{FilePath=$executable; WorkingDirectory=$directory; PassThru=$true}
+          if ($env:REFERENCE_LAUNCH_MODE -eq 'app') { $launch.ArgumentList = '-app' }
+          $process = Start-Process @launch
           try {
-              foreach ($attempt in 1..18) {
-                  Start-Sleep -Seconds 5
+              foreach ($attempt in 1..90) {
+                  Start-Sleep -Milliseconds 200
                   $process.Refresh()
                   if ($process.HasExited) {
                       $metadata.exitCode = $process.ExitCode
@@ -145,7 +157,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: original-windows-startup-reference
+          name: original-windows-${{ matrix.os }}-${{ matrix.launch }}
           path: ${{ runner.temp }}/windows-reference/
           if-no-files-found: warn
           retention-days: 1
