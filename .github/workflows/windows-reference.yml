@@ -54,7 +54,7 @@ jobs:
                   raise ValueError('Official package checksum mismatch: ' + name)
               with zipfile.ZipFile(package) as archive:
                   for entry in archive.infolist():
-                      path = PurePosixPath(entry.filename.replace('\\', '/'))
+                      path = PurePosixPath(entry.filename.replace('\\', '/').lstrip('/'))
                       if path.is_absolute() or '..' in path.parts:
                           raise ValueError('Unsafe package entry')
                   archive.extractall(destination)
