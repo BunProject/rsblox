@@ -1,0 +1,148 @@
+name: Capture original Windows player reference
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  reference:
+    runs-on: windows-2025
+    timeout-minutes: 12
+    steps:
+      - name: Assemble the pinned official deployment
+        shell: python
+        run: |
+          import hashlib
+          import os
+          from pathlib import Path, PurePosixPath
+          import urllib.request
+          import zipfile
+
+          version = 'version-2c6fd5e09aaf4cfa'
+          root = Path(os.environ['RUNNER_TEMP']) / 'original-player'
+          root.mkdir()
+          base = 'https://setup.rbxcdn.com/' + version + '-'
+          manifest = urllib.request.urlopen(base + 'rbxPkgManifest.txt', timeout=60).read().decode().splitlines()
+          if manifest[0] != 'v0' or (len(manifest) - 1) % 4:
+              raise ValueError('Unsupported official deployment manifest')
+          destinations = {
+              'RobloxApp.zip': '',
+              'shaders.zip': 'shaders',
+              'ssl.zip': 'ssl',
+              'WebView2.zip': '',
+              'WebView2RuntimeInstaller.zip': 'WebView2RuntimeInstaller',
+              'content-platform-fonts.zip': 'PlatformContent/pc/fonts',
+              'content-platform-dictionaries.zip': 'PlatformContent/pc/shared_compression_dictionaries',
+          }
+          for i in range(1, len(manifest), 4):
+              name, checksum, size, unpacked = manifest[i:i + 4]
+              if not name.endswith('.zip'):
+                  continue
+              if name.startswith('content-') and name not in destinations:
+                  destinations[name] = 'content/' + name[len('content-'):-4]
+              if name.startswith('extracontent-'):
+                  destinations[name] = 'ExtraContent/' + name[len('extracontent-'):-4]
+              destination = root / destinations[name]
+              package = root.parent / name
+              urllib.request.urlretrieve(base + name, package)
+              if package.stat().st_size != int(size) or hashlib.md5(package.read_bytes()).hexdigest() != checksum:
+                  raise ValueError('Official package checksum mismatch: ' + name)
+              with zipfile.ZipFile(package) as archive:
+                  for entry in archive.infolist():
+                      path = PurePosixPath(entry.filename.replace('\\', '/'))
+                      if path.is_absolute() or '..' in path.parts:
+                          raise ValueError('Unsafe package entry')
+                  archive.extractall(destination)
+              print('Verified and extracted', name)
+          (root / 'AppSettings.xml').write_text('<?xml version="1.0" encoding="UTF-8"?>\n<Settings><ContentFolder>content</ContentFolder><BaseUrl>http://www.roblox.com</BaseUrl></Settings>\n')
+          for relative, expected in [
+              ('RobloxPlayerBeta.exe', 'dfdae08055af124973b6605f756ef394520164fd381b7287af8612d350f418de'),
+              ('ExtraContent/models/UniversalApp/UniversalApp.rbxm', 'f67ad29ed3fc68bb872dfa059ad9cc7c329771c44d58a2a73865527947912003'),
+          ]:
+              actual = hashlib.sha256((root / relative).read_bytes()).hexdigest()
+              if actual != expected:
+                  raise ValueError('Pinned original artifact hash mismatch: ' + relative)
+              print(relative, actual)
+      - name: Attempt an unauthenticated native Windows capture
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          Add-Type -AssemblyName System.Drawing
+          Add-Type -TypeDefinition @'
+          using System;
+          using System.Runtime.InteropServices;
+          public static class OriginalWindow {
+              [StructLayout(LayoutKind.Sequential)] public struct Rect { public int Left, Top, Right, Bottom; }
+              [StructLayout(LayoutKind.Sequential)] public struct Point { public int X, Y; }
+              [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
+              [DllImport("user32.dll")] public static extern bool GetClientRect(IntPtr window, out Rect rect);
+              [DllImport("user32.dll")] public static extern bool ClientToScreen(IntPtr window, ref Point point);
+              [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr window, int command);
+              [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr window);
+              [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+              [DllImport("user32.dll")] public static extern uint GetDpiForWindow(IntPtr window);
+          }
+          '@
+          [OriginalWindow]::SetProcessDPIAware() | Out-Null
+          $directory = Join-Path $env:RUNNER_TEMP 'original-player'
+          $output = Join-Path $env:RUNNER_TEMP 'windows-reference'
+          New-Item -ItemType Directory $output | Out-Null
+          $executable = Join-Path $directory 'RobloxPlayerBeta.exe'
+          $metadata = [ordered]@{
+              deployment = 'version-2c6fd5e09aaf4cfa'
+              executableSha256 = (Get-FileHash $executable -Algorithm SHA256).Hash.ToLowerInvariant()
+              os = [Environment]::OSVersion.VersionString
+              signatureStatus = (Get-AuthenticodeSignature $executable).Status.ToString()
+              signedIn = $false
+              emulatorUsed = $false
+              captures = @()
+          }
+          $process = Start-Process $executable -ArgumentList '-app' -WorkingDirectory $directory -PassThru
+          try {
+              foreach ($attempt in 1..18) {
+                  Start-Sleep -Seconds 5
+                  $process.Refresh()
+                  if ($process.HasExited) {
+                      $metadata.exitCode = $process.ExitCode
+                      Write-Host 'Original player exited before the capture sequence finished.'
+                      break
+                  }
+                  $window = $process.MainWindowHandle
+                  if ($window -eq [IntPtr]::Zero) { continue }
+                  [OriginalWindow]::ShowWindow($window, 5) | Out-Null
+                  [OriginalWindow]::SetForegroundWindow($window) | Out-Null
+                  Start-Sleep -Milliseconds 500
+                  if ([OriginalWindow]::GetForegroundWindow() -ne $window) { continue }
+                  $rect = New-Object OriginalWindow+Rect
+                  $point = New-Object OriginalWindow+Point
+                  if (-not [OriginalWindow]::GetClientRect($window, [ref]$rect)) { continue }
+                  if (-not [OriginalWindow]::ClientToScreen($window, [ref]$point)) { continue }
+                  $width = $rect.Right - $rect.Left
+                  $height = $rect.Bottom - $rect.Top
+                  if ($width -le 0 -or $height -le 0) { continue }
+                  $bitmap = New-Object System.Drawing.Bitmap($width, $height)
+                  $graphics = [System.Drawing.Graphics]::FromImage($bitmap)
+                  try {
+                      $graphics.CopyFromScreen($point.X, $point.Y, 0, 0, $bitmap.Size)
+                      $name = 'startup-{0:d2}.png' -f $attempt
+                      $bitmap.Save((Join-Path $output $name), [System.Drawing.Imaging.ImageFormat]::Png)
+                      $metadata.captures += @{file=$name; clientWidth=$width; clientHeight=$height; dpi=[OriginalWindow]::GetDpiForWindow($window)}
+                  } finally {
+                      $graphics.Dispose()
+                      $bitmap.Dispose()
+                  }
+              }
+          } finally {
+              $metadata | ConvertTo-Json -Depth 4 | Set-Content (Join-Path $output 'capture-metadata.json')
+              if (-not $process.HasExited) { Stop-Process -Id $process.Id }
+          }
+          if ($metadata.captures.Count -eq 0) { throw 'No original-player foreground window was captured. Do not claim UI parity.' }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: original-windows-startup-reference
+          path: ${{ runner.temp }}/windows-reference/
+          if-no-files-found: warn
+          retention-days: 1
