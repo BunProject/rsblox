@@ -1,0 +1,113 @@
+name: Build Windows EXE and Android APK
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_BUILD_JOBS: 2
+
+defaults:
+  run:
+    working-directory: rustudio
+
+jobs:
+  windows:
+    name: Windows x64 EXE
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          submodules: recursive
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+          targets: x86_64-pc-windows-msvc
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: windows-x64
+          workspaces: rustudio -> target
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Test
+        run: cargo test --locked
+      - name: Lint
+        run: cargo clippy --locked --all-targets -- -D warnings
+      - name: Build EXE
+        run: cargo build --locked --release --target x86_64-pc-windows-msvc --bin rsblox
+      - name: Package
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force dist | Out-Null
+          Copy-Item target/x86_64-pc-windows-msvc/release/rsblox.exe dist/rsblox.exe
+          Copy-Item LICENSE, README.md dist/
+          Copy-Item upstream/LICENSE-MIT dist/RUSTUDIO-LICENSE-MIT
+          Copy-Item upstream/assets/tabler/LICENSE dist/TABLER-LICENSE
+          $hash = (Get-FileHash dist/rsblox.exe -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$hash  rsblox.exe" | Set-Content -Encoding ascii dist/rsblox.exe.sha256
+      - uses: actions/upload-artifact@v4
+        with:
+          name: rsblox-windows-x64
+          path: rustudio/dist/
+          if-no-files-found: error
+          retention-days: 14
+
+  android:
+    name: Android arm64 APK
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      ANDROID_NDK_VERSION: 28.2.13676358
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          submodules: recursive
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+      - name: Install Android SDK and NDK
+        run: |
+          sdkmanager 'platforms;android-35' 'build-tools;35.0.0' "ndk;$ANDROID_NDK_VERSION"
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/$ANDROID_NDK_VERSION" >> "$GITHUB_ENV"
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+          targets: aarch64-linux-android
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: android-arm64
+          workspaces: rustudio -> target
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.13'
+      - name: Install cargo-ndk
+        run: cargo install cargo-ndk --version 4.1.2 --locked
+      - name: Lint Android Rust
+        run: cargo ndk --target arm64-v8a --platform 28 clippy --locked --lib -- -D warnings
+      - name: Build and verify signed APK
+        run: bash tools/build_android.sh
+      - name: Package notices
+        run: |
+          cp LICENSE README.md dist/
+          cp upstream/LICENSE-MIT dist/RUSTUDIO-LICENSE-MIT
+          cp upstream/assets/tabler/LICENSE dist/TABLER-LICENSE
+      - uses: actions/upload-artifact@v4
+        with:
+          name: rsblox-android-arm64
+          path: rustudio/dist/
+          if-no-files-found: error
+          retention-days: 14

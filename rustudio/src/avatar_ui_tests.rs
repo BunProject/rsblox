@@ -1,0 +1,96 @@
+use super::*;
+
+fn frame(editor: &mut AvatarEditor, ctx: &egui::Context, width: f32) -> String {
+    let mut output = ctx.run_ui(egui::RawInput {
+        screen_rect: Some(Rect::from_min_size(egui::Pos2::ZERO, Vec2::new(width, 2200.0))),
+        ..Default::default()
+    }, |ui| {
+        egui::CentralPanel::default().show(ui, |ui| editor.show(ui));
+    });
+    output.textures_delta.clear();
+    output.shapes.iter().filter_map(|shape| match &shape.shape {
+        egui::Shape::Text(text) => Some(text.galley.text().to_owned()),
+        _ => None,
+    }).collect::<Vec<_>>().join("\n")
+}
+
+#[test]
+fn wardrobe_body_and_characters_render_responsively_without_mutating_read_only_data() {
+    for width in [480.0, 800.0, 1440.0] {
+        let ctx = egui::Context::default();
+        style::install(&ctx);
+        let mut editor = AvatarEditor::new(true);
+        let (avatar, rules) = crate::avatar_api::tests::fixture();
+        editor.avatar = Some(avatar.clone());
+        editor.draft = Some(avatar.clone());
+        editor.rules = Some(rules);
+        for (category, tab, expected) in [
+            (Category::Wearing, BodyTab::Shape, "Original hair"),
+            (Category::Clothing, BodyTab::Shape, "No items to show"),
+            (Category::Accessories, BodyTab::Shape, "No items to show"),
+            (Category::Body, BodyTab::Shape, "Avatar type"),
+            (Category::Body, BodyTab::Skin, "Skin tone"),
+            (Category::Body, BodyTab::Parts, "Classic Heads"),
+            (Category::Animations, BodyTab::Shape, "No items to show"),
+            (Category::Characters, BodyTab::Shape, "Saved characters"),
+        ] {
+            editor.category = category;
+            editor.body_tab = tab;
+            frame(&mut editor, &ctx, width);
+            let text = frame(&mut editor, &ctx, width);
+            assert!(text.contains(expected), "width {width}, category {category:?}: missing {expected}");
+            for unwanted in ["Public avatar preview", "changes are saved only", "image shows your saved avatar", "Wear a saved character,", "Emote-wheel slot", "Adjustments stay in your draft"] {
+                assert!(!text.contains(unwanted), "Unexpected UI disclaimer: {unwanted}");
+            }
+            assert!(!editor.can_edit());
+            assert_eq!(editor.draft.as_ref(), Some(&avatar));
+        }
+    }
+}
+
+#[test]
+fn stale_events_cannot_restore_previous_account_data_and_inventory_pages_merge() {
+    let ctx = egui::Context::default();
+    let mut editor = AvatarEditor::new(true);
+    editor.generation = 3;
+    let (avatar, _) = crate::avatar_api::tests::fixture();
+    editor.tx.send((2, Event::Avatar(Ok(avatar.clone())))).unwrap();
+    editor.poll(&ctx);
+    assert!(editor.draft.is_none());
+    let assets = avatar.assets.clone();
+    editor.tx.send((3, Event::Inventory(41, Ok(InventoryPage { assets: assets.clone(), cursor: Some("next".into()) })))).unwrap();
+    editor.poll(&ctx);
+    assert_eq!(editor.inventory[&41].cursor.as_deref(), Some("next"));
+    editor.tx.send((3, Event::Inventory(41, Ok(InventoryPage { assets, cursor: None })))).unwrap();
+    editor.poll(&ctx);
+    assert_eq!(editor.inventory[&41].assets.len(), 1);
+    assert_eq!(editor.inventory[&41].cursor, None);
+    editor.tx.send((3, Event::Mutated(Ok(()), Err("read failed".into()), Ok(Vec::new()), false))).unwrap();
+    editor.poll(&ctx);
+    assert!(editor.avatar.is_none());
+    assert!(!editor.can_edit());
+    assert!(editor.error.as_ref().unwrap().contains("verify"));
+}
+
+#[test]
+fn saving_characters_or_a_partial_failure_preserves_the_draft() {
+    let ctx = egui::Context::default();
+    let mut editor = AvatarEditor::new(true);
+    let (avatar, _) = crate::avatar_api::tests::fixture();
+    let mut draft = avatar.clone();
+    draft.scales.insert("height".into(), 0.95);
+    editor.avatar = Some(avatar.clone());
+    editor.draft = Some(draft.clone());
+    editor.tx.send((0, Event::Mutated(Ok(()), Ok(avatar.clone()), Ok(Vec::new()), true))).unwrap();
+    editor.poll(&ctx);
+    assert_eq!(editor.draft.as_ref(), Some(&draft));
+    assert!(editor.dirty());
+    editor.tx.send((0, Event::Mutated(Err("asset rejected".into()), Ok(avatar), Ok(Vec::new()), false))).unwrap();
+    editor.poll(&ctx);
+    assert_eq!(editor.draft.as_ref(), Some(&draft));
+    assert!(editor.error.is_some());
+    editor.tx.send((0, Event::Mutated(Ok(()), Ok(draft), Ok(Vec::new()), false))).unwrap();
+    editor.poll(&ctx);
+    assert!(!editor.dirty());
+    assert!(editor.error.is_none());
+}

@@ -1,0 +1,99 @@
+# Authentication and Avatar editor
+
+## Account flow
+
+`src/account.rs` reuses `rustudio_account::quick_login::QuickLogin` and its `Profile` type. This is Roblox's browser-approved cross-device login, **not OAuth**. The app creates a code, opens the official confirmation URL, polls for approval, then validates the returned session with `GET https://users.roblox.com/v1/users/authenticated`.
+
+The user must approve the code in their own Roblox browser. No password or browser-cookie scraping is involved. Advanced session import accepts only the value of the user's own `.ROBLOSECURITY` cookie and masks it in the UI.
+
+Saved credentials use the system keyring service **`rsblox`**, account **`roblox-session`**, separate from rustudio's credentials. There is no project-file credential cache or plaintext fallback. Linux needs a running Secret Service/keyring to remember a session; temporary sign-in still works without it. Android uses its Keystore-backed encrypted credential store through `keyring-core`; see [build notes](BUILDING.md).
+
+The authenticated transport:
+
+- Sends credentials only to Roblox HTTPS hosts on port 443, without redirects.
+- Handles CSRF challenges for POST and PATCH and replacement session cookies.
+- Does not include cookie/token values or arbitrary server response bodies in errors or Debug output.
+- Uses zeroizing buffers for held session values and clears the advanced input when the dialog closes.
+- Rejects requests after local logout; stale worker events cannot replace the current account/editor state.
+
+**Log Out** is local to this app: it disables its session and removes the keyring entry, not Roblox's server-side session. It does not log out a separate browser. An already transmitted request cannot be withdrawn by closing a dialog or logging out.
+
+## Editor behavior
+
+The Avatar page has a responsive preview/wardrobe layout, with stacked panels on narrow windows. It loads the signed-in avatar, account-aware rules, owned inventory and saved characters in background workers. UI interactions never block on HTTP.
+
+- **Currently Wearing:** inspect and remove equipped items.
+- **Clothing:** layered tops/bottoms/outerwear/shoes and classic shirts/pants/T-shirts.
+- **Accessories:** hats, hair, face/neck/shoulder/front/back/waist accessories, eyebrows, eyelashes, makeup and gear.
+- **Head & Body:** R6/R15, server-bounded height/width/head/body-type/proportion sliders, full body-color palette and custom RGB picker with all-body/per-region selection, and individual body parts/heads/faces.
+- **Animations:** equipped/owned movement animations, moods and an emote inventory browser.
+- **Adjust item:** supported accessory position/rotation/scale using the server's refinement bounds; layered-clothing order/puffiness; dynamic-head facial-animation toggle. Existing metadata is retained when wearing or saving assets.
+- **Characters:** search, wear, create from the draft, rename, replace and delete, with confirmation dialogs for replacement/deletion.
+
+Edits remain local until **Apply changes**. **Discard changes** restores the loaded state. Wear limits and exclusive slots come from Roblox's rules. New layered clothing gets required ordering metadata. Saving/renaming/deleting a character or redrawing the thumbnail does not silently discard an existing draft.
+
+Applying a draft uses several API mutations, not an atomic transaction. If one fails, earlier mutations may already have succeeded. The app reloads the actual avatar and keeps the draft so the user can inspect/retry remaining differences. If verification itself fails, further writes are disabled until Reload succeeds. The error is displayed, not silently treated as a successful save.
+
+### Preview and parity limits
+
+The default preview is a **native interactive 3D mesh**, not a rotating flat thumbnail. It requests Roblox's `avatar-3d` export using the signed-in session, downloads OBJ/MTL/textures anonymously from Roblox's HTTPS CDN, normalizes the bounds, and renders textured triangles with a depth buffer, lighting, alpha and supported MSAA through wgpu. Drag or touch-drag orbits the camera; scroll/pinch zooms; double-click / **Reset view** restores the view. **2D** retains the real Roblox-generated thumbnail option.
+
+Both previews depict the **saved avatar**, not unsaved draft changes. After Apply / Redraw, the viewer requests another model; generation can be delayed, with bounded Pending retries and an explicit **Refresh** action. Export loading is asynchronous, account-isolated, memory-bounded and not persisted to disk. Signing out clears the old CPU model, GPU buffers and pending-result generation. A neutral mannequin is shown only when no user is selected; it is never substituted for a failed or loading account model.
+
+Export OBJ/MTL/texture references resolve as URLs relative to the returned descriptor; the loader no longer assumes every reference is a 32/64-character hexadecimal hash. Opaque/prefixed paths and full CDN URLs are accepted, and texture URL queries/fragments are excluded from material filename matching. The shared download boundary still enforces anonymous HTTPS/443 Roblox CDN only. Settings log export records the failing endpoint, safe schema path, generation state and parse failures without payloads or credentials. Authenticated export download compatibility is not established by the parser/GPU tests alone.
+
+The current 3D endpoint rejects anonymous requests. `--avatar-user` intentionally skips saved-login restore, so use its **2D** option for anonymous public inspection. This is a static server-exported mesh with interactive viewing, not a local skeletal rig, animation runtime or draft clothing-deformation solver. Failed/missing item images can also be retried explicitly.
+
+Emote-wheel slot editing, local 3D animation playback, marketplace purchases and accessory-adjustment gizmos are not implemented. These are not represented by fake working controls. Original-client pixel parity has not been established against a running official client screenshot. The editor is not claimed to be the complete official Avatar experience.
+
+`--avatar-user USER_ID` is an explicit, read-only **public avatar preview** for inspection/screenshots. It skips automatic saved-login restoration, does not use sample inventory as a real account, and cannot change that user's avatar.
+
+## API contracts
+
+The official Swagger JSON endpoints require a **trailing slash**:
+
+- `https://avatar.roblox.com/docs/json/v1/`
+- `https://avatar.roblox.com/docs/json/v2/`
+- `https://avatar.roblox.com/docs/json/v3/`
+- `https://inventory.roblox.com/docs/json/v2/`
+
+The mutation paths/payloads were checked against these schemas. In particular, v3 outfit updates use **PATCH `/v3/outfits/{id}`**, not `/rename` or `/update` POST routes. Wearing a character reads its details and applies the description. Outfit pagination uses `paginationToken`; inventory uses `nextPageCursor`.
+
+| Operation | Endpoint |
+| --- | --- |
+| Signed-in avatar | `GET avatar.roblox.com/v2/avatar/avatar` |
+| Public avatar | `GET avatar.roblox.com/v2/avatar/users/{id}/avatar` |
+| Rules, palette, refinement bounds | `GET avatar.roblox.com/v1/avatar-rules` |
+| Editable characters | `GET avatar.roblox.com/v2/avatar/users/{id}/outfits` |
+| Outfit description | `GET avatar.roblox.com/v3/outfits/{id}/details` |
+| Owned assets | `GET inventory.roblox.com/v2/users/{id}/inventory/{assetTypeId}` |
+| Rig type and scales | `POST avatar.roblox.com/v1/avatar/set-player-avatar-type`, `/set-scales` |
+| RGB skin colors | `POST avatar.roblox.com/v2/avatar/set-body-colors` |
+| Equipped assets + metadata | `POST avatar.roblox.com/v2/avatar/set-wearing-assets` |
+| Create character | `POST avatar.roblox.com/v3/outfits/create` |
+| Rename/replace character | `PATCH avatar.roblox.com/v3/outfits/{id}` |
+| Delete character | `POST avatar.roblox.com/v1/outfits/{id}/delete` |
+| Redraw | `POST avatar.roblox.com/v1/avatar/redraw-thumbnail` |
+| Avatar/item/outfit thumbnails | `GET thumbnails.roblox.com/v1/users/avatar`, `/assets`, `/users/outfits` |
+| Saved-avatar 3D export (login required) | `GET thumbnails.roblox.com/v1/users/avatar-3d?userId={id}` → CDN JSON, OBJ, MTL and textures |
+
+Avatar reads use v2 RGB colors and character descriptions/writes use v3, preserving custom skin colors rather than converting them to approximate BrickColor IDs. The deprecated v1 public-avatar endpoint returned a six-requests-per-hour rate limit during verification; the client no longer uses it. Online smoke tests can still fail when Roblox returns HTTP 429 and are deliberately excluded from the default offline suite.
+
+Roblox's current schemas mark several v1/v2/v3 avatar/outfit mutations deprecated for **2026-09-21**, recommending v4 replacements. The v4 Swagger endpoint was not available during this implementation. This implementation uses the currently available documented contracts, not guessed v4 payloads.
+
+## Verification
+
+Default `cargo test` is deterministic and does not sign in or mutate a real Roblox account. It covers the real local HTTP transport (CSRF, session rotation, PATCH, redacted Debug and local revocation), rejected credential destinations, canceled login events, wearable limits, layer metadata, outfit serialization, inventory-page merging, stale editor events, draft preservation after character operations/partial failure, responsive headless editor rendering and real pointer-driven Avatar/account navigation.
+
+3D tests cover triangulation, material/texture parsing, UV conversion, normal generation, bounds normalization, invalid geometry, bounded orbit/zoom and stale-user result rejection. An explicit `cargo test native_gpu_ -- --ignored` test renders actual textured geometry through a native Vulkan adapter, reads back pixels, verifies near/far depth occlusion and camera rotation, then verifies old mesh data is cleared. Native X11 pointer drag / Reset were also checked against captured viewport pixels. The signed-out mannequin captures validate the real renderer and controls, not an authenticated user's model export.
+
+Explicit network checks:
+
+```sh
+cargo test live_browser_login_challenge -- --ignored
+cargo test live_public_avatar_contract -- --ignored
+```
+
+The first creates an expiring official login challenge but does not approve it or log anyone in. The second checks live public rules, avatar data, thumbnail decoding and outfit pagination shape. Native Xvfb captures inspect the actual desktop and narrow-window UI.
+
+**Not verified live:** browser approval through a real user's account, OS-keyring persistence on a real desktop, authenticated inventory, 3D export fetching and account-writing operations. No approved Roblox account was available for that end-to-end test. Schema checks and local transport tests are not a substitute for it.

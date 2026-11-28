@@ -1,0 +1,78 @@
+{
+  "reference": {
+    "version": "0.748.0.7481526",
+    "deployment": "version-2c6fd5e09aaf4cfa",
+    "executableSha256": "dfdae08055af124973b6605f756ef394520164fd381b7287af8612d350f418de",
+    "modelSha256": "f67ad29ed3fc68bb872dfa059ad9cc7c329771c44d58a2a73865527947912003",
+    "installerSha256": "8485839b3aafa371a33a18425a0b417d8be67098cc01fbbd80c15e15aff67f3a"
+  },
+  "commonObservedEnvironment": {
+    "interactiveDesktop": true,
+    "videoController": "Microsoft Hyper-V Video",
+    "display": "1024 x 768 x 4294967296 colors",
+    "signatureStatus": "Valid",
+    "signedIn": false,
+    "emulatorUsed": false
+  },
+  "attempts": [
+    {
+      "runner": "windows-2022",
+      "windowsBuild": "10.0.20348.0",
+      "launchMode": "default",
+      "exitCode": -1073740791,
+      "exitCodeHex": "0xC0000409",
+      "captures": [],
+      "evidence": "https://github.com/BunProject/rsblox/actions/runs/46146530036/job/140983702671"
+    },
+    {
+      "runner": "windows-2022",
+      "windowsBuild": "10.0.20348.0",
+      "launchMode": "app",
+      "exitCode": -1073740791,
+      "exitCodeHex": "0xC0000409",
+      "captures": [],
+      "evidence": "https://github.com/BunProject/rsblox/actions/runs/46146530036/job/140983702403"
+    },
+    {
+      "runner": "windows-2025",
+      "windowsBuild": "10.0.26100.0",
+      "launchMode": "default",
+      "exitCode": -1073740791,
+      "exitCodeHex": "0xC0000409",
+      "captures": [],
+      "evidence": "https://github.com/BunProject/rsblox/actions/runs/46146530036/job/140983702650"
+    },
+    {
+      "runner": "windows-2025",
+      "windowsBuild": "10.0.26100.0",
+      "launchMode": "app",
+      "exitCode": -1073740791,
+      "exitCodeHex": "0xC0000409",
+      "captures": [],
+      "evidence": "https://github.com/BunProject/rsblox/actions/runs/46146530036/job/140983702570"
+    },
+    {
+      "runner": "windows-2022",
+      "windowsBuild": "10.0.20348.0",
+      "launchMode": "installer",
+      "installerSignatureStatus": "Valid",
+      "installerFinished": true,
+      "installerExitCode": 7,
+      "installedPlayerFound": false,
+      "captures": [],
+      "evidence": "https://github.com/BunProject/rsblox/actions/runs/46146997435/job/140985135611"
+    },
+    {
+      "runner": "windows-2025",
+      "windowsBuild": "10.0.26100.0",
+      "launchMode": "installer",
+      "installerSignatureStatus": "Valid",
+      "installerFinished": true,
+      "installerExitCode": 7,
+      "installedPlayerFound": false,
+      "captures": [],
+      "evidence": "https://github.com/BunProject/rsblox/actions/runs/46146997435/job/140985135386"
+    }
+  ],
+  "conclusion": "No original player UI capture was obtained. Exit codes alone do not establish the cause. Native Windows execution attempts are not evidence of visual or behavioral parity."
+}

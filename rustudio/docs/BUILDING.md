@@ -1,0 +1,57 @@
+# Windows and Android builds
+
+## GitHub Actions
+
+All local commands below run from **`rustudio/`** (`cd rustudio` from the repository root). The GitHub workflow remains at repository-root `.github/workflows/build.yml` and sets that working directory for its commands.
+`.github/workflows/build.yml` runs on pushes, pull requests and manual **Run workflow** requests. The jobs build independently and upload these artifacts for 14 days:
+
+| Artifact | Contents |
+| --- | --- |
+| `rsblox-windows-x64` | `rsblox.exe`, SHA-256 checksum, README and license notices |
+| `rsblox-android-arm64` | `rsblox-android-arm64.apk`, SHA-256 checksum, README and license notices |
+
+Download them from **Actions → Build Windows EXE and Android APK → a completed run → Artifacts**. No repository secrets are needed. The Android APK is debug-signed for sideloading, not a Play Store release. Its Rust code uses the release profile. A fresh CI runner generates a different debug signing key; Android cannot update an existing installation signed by another key. Uninstalling it removes its local data and saved login.
+
+Both jobs use `Cargo.lock`. Windows runs the default tests and Clippy before compiling. Android runs target-specific Clippy, compiles the Rust shared library, assembles the actual application with Gradle, runs Android Lint, verifies its APK signature and 16 KB ZIP alignment, and computes a checksum. A failed build, lint or signature check prevents artifact upload.
+
+The app in `rustudio/` depends on the unchanged `upstream/` Git submodule for `rustudio-account` and the MIT Tabler font. Clone with `--recurse-submodules`, or run `git submodule update --init --recursive` from the repository root. The submodule is pinned to **`93fecde4f9de04f1aaf16ea1a50c43e6813c8285`**. The workflows do not download the Roblox Windows ZIP or package proprietary Roblox fonts.
+
+## Windows locally
+
+Install Rust 1.95+ and Visual Studio Build Tools with the **Desktop development with C++** workload and Windows SDK, then run in a PowerShell developer terminal:
+
+Default tests also require a **JDK 17+** (`JAVA_HOME` set to its installation): the JNI error-handling regression starts a real local JVM. Java is a test/build dependency, not a desktop application runtime requirement.
+
+```powershell
+cargo test --locked
+cargo clippy --locked --all-targets -- -D warnings
+cargo build --locked --release --target x86_64-pc-windows-msvc --bin rsblox
+.\target\x86_64-pc-windows-msvc\release\rsblox.exe
+```
+
+The executable uses the bundled MIT font fallback when no optional Roblox fonts are installed. It does not require a separate Rust runtime or a `rsblox.dll` file. If the MSVC runtime is not already installed, install Microsoft's current Visual C++ x64 Redistributable.
+
+## Android locally
+
+Supported package: **arm64-v8a**, Android **9/API 28+**, Vulkan-capable GPU. It runs the same Rust/egui client through **GameActivity**, including the on-screen keyboard, browser-code login and Avatar UI; it is not a WebView or an APK containing an unlaunchable desktop executable.
+
+The Android activity is **landscape-only** (`android:screenOrientation="sensorLandscape"`): either left/right landscape rotation is allowed, portrait is not requested. There is no separate portrait/mobile UI target.
+
+Install JDK 17 (JDK 21 also works), Gradle **8.13**, Android command-line tools, Rust, and these SDK components:
+
+```sh
+sdkmanager 'platforms;android-35' 'build-tools;35.0.0' 'platform-tools' 'ndk;28.2.13676358'
+rustup target add aarch64-linux-android
+cargo install cargo-ndk --version 4.1.2 --locked
+export ANDROID_HOME=/path/to/android-sdk
+bash tools/build_android.sh
+adb install -r dist/rsblox-android-arm64.apk
+```
+
+The script accepts `ANDROID_NDK_HOME` for a nondefault NDK location and `GRADLE_BIN` for a nondefault Gradle executable. With `ANDROID_HOME` unset, it uses `ANDROID_SDK_ROOT`. Generated libraries, Gradle caches/build outputs, APKs and private keystores are ignored by Git. `dist/rsblox-android-arm64.apk.sha256` contains the APK's checksum.
+
+`src/android.rs` initializes the renderer and Android credential store. `android/app/` supplies the manifest, launcher activity, theme and GameActivity Java dependency. Gradle's prefab support is deliberately not enabled: `android-activity` builds the matching native GameActivity glue itself. The NDK 28 toolchain emits 16 KB-compatible native libraries.
+
+On Android, remembered sessions use **Android Keystore-backed encrypted storage** in the app's private data, not the desktop-only `keyring::Entry` adapter. Backup is disabled so encrypted session data cannot be restored without its device key. Missing credential storage still allows a temporary login. The package requests Internet access only; no browser-cookie, file-storage or account permissions are requested.
+
+This build infrastructure does not add online game joining or other features missing from the desktop client; the native 3D saved-avatar viewer is shared across platforms. Desktop CLI screenshot flags are not Android launch options. An APK build/signature check alone is not a device-launch or authenticated-login test.

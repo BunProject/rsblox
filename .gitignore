@@ -1,0 +1,14 @@
+/references/
+/rustudio/target/
+/rustudio/.rsblox/
+/rustudio/shots/
+/rustudio/dist/
+/rustudio/android/.gradle/
+/rustudio/android/build/
+/rustudio/android/app/build/
+/rustudio/android/app/src/main/jniLibs/
+/rustudio/android/local.properties
+__pycache__/
+*.log
+*.jks
+*.keystore

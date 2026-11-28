@@ -1,0 +1,66 @@
+#![cfg_attr(target_os = "windows", windows_subsystem = "windows")]
+
+use std::path::PathBuf;
+
+use rsblox::{ClientApp, LaunchOptions};
+
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let mut options = LaunchOptions::default();
+    let mut size = [1440.0, 1000.0];
+    let mut persist_window = true;
+    let mut args = std::env::args().skip(1);
+    while let Some(arg) = args.next() {
+        match arg.as_str() {
+            "--offline" => options.offline = true,
+            "--avatar" => options.avatar = true,
+            "--avatar-user" => {
+                let user: u64 = args.next().ok_or("Missing user ID")?.parse()?;
+                if user == 0 { return Err("User ID must be positive".into()); }
+                options.avatar_user = Some(user);
+            }
+            "--experience" => {
+                let id: u64 = args.next().ok_or("Missing universe ID")?.parse()?;
+                if id == 0 { return Err("Universe ID must be positive".into()); }
+                options.experience = Some(id);
+            }
+            "--login" => options.login = true,
+            "--screenshot" => {
+                persist_window = false;
+                options.screenshot = Some(PathBuf::from(args.next().ok_or("Missing screenshot path")?));
+            }
+            "--size" => {
+                persist_window = false;
+                let value = args.next().ok_or("Missing WIDTHxHEIGHT")?;
+                let (width, height) = value.split_once('x').ok_or("Expected WIDTHxHEIGHT")?;
+                size = [width.parse()?, height.parse()?];
+                if size.iter().any(|v| !f32::is_finite(*v) || *v < 480.0 || *v > 7680.0) {
+                    return Err("Window dimensions must be between 480 and 7680".into());
+                }
+            }
+            "--help" | "-h" => {
+                println!("rsblox — native Rust Roblox player client\n\nUsage: rsblox [--offline] [--avatar] [--avatar-user USER_ID] [--login] [--experience UNIVERSE_ID] [--size WIDTHxHEIGHT] [--screenshot FILE.png]\n\n--avatar-user opens a read-only public avatar and does not restore a saved login.");
+                return Ok(());
+            }
+            "--version" | "-V" => {
+                println!("rsblox {}", env!("CARGO_PKG_VERSION"));
+                return Ok(());
+            }
+            _ => return Err(format!("Unknown option: {arg}. Use --help.").into()),
+        }
+    }
+    let native = eframe::NativeOptions {
+        persist_window,
+        viewport: egui::ViewportBuilder::default()
+            .with_title("rsblox")
+            .with_inner_size(size)
+            .with_min_inner_size([480.0, 560.0]),
+        renderer: eframe::Renderer::Wgpu,
+        ..Default::default()
+    };
+    eframe::run_native(
+        "rsblox",
+        native,
+        Box::new(move |cc| Ok(Box::new(ClientApp::from_creation_context(cc, options)))),
+    )?;
+    Ok(())
+}
