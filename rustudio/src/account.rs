@@ -451,7 +451,7 @@ impl Drop for Account {
 mod tests {
     use super::*;
     use serde_json::json;
-    use std::io::{Read, Write};
+    use std::io::{BufRead, BufReader, Read, Write};
     use std::net::TcpListener;
 
     #[test]
@@ -472,9 +472,18 @@ mod tests {
         let server = std::thread::spawn(move || {
             for index in 0..4 {
                 let (mut stream, _) = listener.accept().unwrap();
-                let mut bytes = vec![0; 8192];
-                let count = stream.read(&mut bytes).unwrap();
-                let request = String::from_utf8_lossy(&bytes[..count]).to_lowercase();
+                let mut reader = BufReader::new(&stream);
+                let mut request = String::new();
+                loop {
+                    let mut line = String::new();
+                    reader.read_line(&mut line).unwrap();
+                    if line == "\r\n" { break; }
+                    request.push_str(&line);
+                }
+                let length = request.lines().find_map(|line| line.to_ascii_lowercase().strip_prefix("content-length: ").map(|value| value.parse::<usize>().unwrap())).unwrap_or(0);
+                let mut body = vec![0; length];
+                reader.read_exact(&mut body).unwrap();
+                let request = request.to_lowercase();
                 assert!(request.contains("cookie: .roblosecurity="));
                 if index == 3 { assert!(request.starts_with("patch ")); }
                 let (status, headers, body) = match index {
