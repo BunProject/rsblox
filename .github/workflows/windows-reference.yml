@@ -15,7 +15,7 @@ jobs:
       fail-fast: false
       matrix:
         os: [windows-2022, windows-2025]
-        launch: [default, app]
+        launch: [installer]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 12
     env:
@@ -66,6 +66,10 @@ jobs:
                           raise ValueError('Unsafe package entry')
                   archive.extractall(destination)
               print('Verified and extracted', name)
+          installer = root / 'RobloxPlayerInstaller.exe'
+          urllib.request.urlretrieve(base + 'RobloxPlayerInstaller.exe', installer)
+          if hashlib.sha256(installer.read_bytes()).hexdigest() != '8485839b3aafa371a33a18425a0b417d8be67098cc01fbbd80c15e15aff67f3a':
+              raise ValueError('Pinned official installer hash mismatch')
           (root / 'AppSettings.xml').write_text('<?xml version="1.0" encoding="UTF-8"?>\n<Settings><ContentFolder>content</ContentFolder><BaseUrl>http://www.roblox.com</BaseUrl></Settings>\n')
           for relative, expected in [
               ('RobloxPlayerBeta.exe', 'dfdae08055af124973b6605f756ef394520164fd381b7287af8612d350f418de'),
@@ -112,9 +116,30 @@ jobs:
               emulatorUsed = $false
               captures = @()
           }
+          if ($env:REFERENCE_LAUNCH_MODE -eq 'installer') {
+              $installer = Join-Path $directory 'RobloxPlayerInstaller.exe'
+              $metadata.installerSignatureStatus = (Get-AuthenticodeSignature $installer).Status.ToString()
+              $setup = Start-Process $installer -WorkingDirectory $directory -PassThru
+              $metadata.installerFinished = $setup.WaitForExit(90000)
+              if ($metadata.installerFinished) { $metadata.installerExitCode = $setup.ExitCode }
+              if (-not $metadata.installerFinished) { Stop-Process -Id $setup.Id }
+              $versions = Join-Path $env:LOCALAPPDATA 'Roblox/Versions'
+              $installed = Get-ChildItem $versions -Filter RobloxPlayerBeta.exe -Recurse -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending | Select-Object -First 1
+              if (-not $installed) {
+                  $metadata | ConvertTo-Json -Depth 4 | Set-Content (Join-Path $output 'capture-metadata.json')
+                  throw 'Official installer did not produce an installed player within 90 seconds.'
+              }
+              $executable = $installed.FullName
+              $directory = $installed.DirectoryName
+              $metadata.installedDeployment = $installed.Directory.Name
+              $metadata.installedFileVersion = $installed.VersionInfo.FileVersion
+              $metadata.executableSha256 = (Get-FileHash $executable -Algorithm SHA256).Hash.ToLowerInvariant()
+              $metadata.signatureStatus = (Get-AuthenticodeSignature $executable).Status.ToString()
+          }
           $launch = @{FilePath=$executable; WorkingDirectory=$directory; PassThru=$true}
           if ($env:REFERENCE_LAUNCH_MODE -eq 'app') { $launch.ArgumentList = '-app' }
-          $process = Start-Process @launch
+          $process = Get-Process -Name RobloxPlayerBeta -ErrorAction SilentlyContinue | Select-Object -First 1
+          if (-not $process) { $process = Start-Process @launch }
           try {
               foreach ($attempt in 1..90) {
                   Start-Sleep -Milliseconds 200
