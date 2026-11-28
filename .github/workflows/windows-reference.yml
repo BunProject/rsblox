@@ -2,6 +2,9 @@ name: Capture original Windows player reference
 
 on:
   workflow_dispatch:
+  push:
+    branches: [ui-windows-reference-audit]
+    paths: [.github/workflows/windows-reference.yml]
 
 permissions:
   contents: read
