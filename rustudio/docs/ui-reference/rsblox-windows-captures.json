@@ -262,5 +262,286 @@
     },
     "profileObservation": "Both public Profile and signed-out Followers PNGs in each font mode show the actual ProfilePlatform names, verified state and all three counts, rendered disabled according to the anonymous response's false enabled flags. The direct Followers route retains an explicit Log In action rather than claiming an anonymously loaded list. No count request failed in these four inspected captures.",
     "scope": "All 18 PNG dimensions/hashes/exits, six reference font hashes and both package checksums independently verified; four Profile/Followers PNGs visually inspected. Native Linux wide/narrow rendering and actual disabled-count pointer attempts inspected separately, normal close exit 0. Original/fallback Rust suites each pass 70 tests with 11 deliberately ignored; actual anonymous ProfilePlatform header and existing public Profile contracts, 19 pinned-source tests and Linux/Windows/Android Clippy pass. This is Windows startup rendering, not Windows pointer flow, authenticated social data/mutations or original full Profile-platform/SDUI parity. Other ProfilePlatform components and actions remain pending. Packages contain no proprietary font files."
+  },
+  "profilePlatformContentVerification": {
+    "commit": "12330a0daa7688a563481839bf5c4d1d282a665d",
+    "run": "https://github.com/BunProject/rsblox/actions/runs/46240779132",
+    "artifact": "rsblox-windows-ui",
+    "scope": "Native Windows startup rendering only, in fallback and relocated optional original fonts. Public Profile wide/narrow/light and signed-out Followers; not Windows input, authenticated mutations, purchases or full original-client parity.",
+    "profileObservation": "Visually inspected eight Profile/Followers PNGs. Fallback desktop shows real wearing metadata and thumbnails plus ordered experiences; the other five overview captures show actual catalog HTTP 429 with Retry items while header and featured experiences remain available. Both Followers captures show the real login entry. These error states are not successful wearing-load evidence.",
+    "checks": "Original and fallback library suites each 73 passed, 0 failed, 12 intentionally ignored; three live public Profile contracts passed in a serialized run; 19 pinned-source parser tests passed; Linux all-target, Windows MSVC and Android arm64 Clippy passed with warnings denied.",
+    "captures": [
+      {
+        "name": "home-desktop.png",
+        "width": 1440,
+        "height": 1000,
+        "exitCode": 0,
+        "sha256": "351fb040b4caf76ddc39226f0abd9bf1879de92549a40adffa08f062083bc6cc"
+      },
+      {
+        "name": "home-narrow.png",
+        "width": 700,
+        "height": 500,
+        "exitCode": 0,
+        "sha256": "9401f72b37689cbb56947fb4348e3fcebc25892af82a1d3eb96eecd48a466cff"
+      },
+      {
+        "name": "avatar-signed-out.png",
+        "width": 1440,
+        "height": 1000,
+        "exitCode": 0,
+        "sha256": "6000fa64ed58f021e47e9c131f60a41c3a5ad69903e626c0248a251c49b60fc7"
+      },
+      {
+        "name": "device-preferences-dark.png",
+        "width": 1440,
+        "height": 1000,
+        "exitCode": 0,
+        "sha256": "6b445588de17ed4e902acb9c38c1becbfabd5ff9fe2386f1486969981601f8be"
+      },
+      {
+        "name": "device-preferences-light.png",
+        "width": 1440,
+        "height": 1000,
+        "exitCode": 0,
+        "sha256": "ebd2c85924b6f7fb6a45b93ed05d400d66c57933c5cdc4a4bf4967fe1d1b3933"
+      },
+      {
+        "name": "device-preferences-light-narrow.png",
+        "width": 700,
+        "height": 500,
+        "exitCode": 0,
+        "sha256": "e7a4523d5d3c3779dad3f11d839925b11276cecb0ef82a5317f62d9f427f9fe4"
+      },
+      {
+        "name": "avatar-light.png",
+        "width": 1440,
+        "height": 1000,
+        "exitCode": 0,
+        "sha256": "b4da6d3045e1b0ae7cd5f744974cd4761fb4c99561baa3beca4bb43d3851bf84"
+      },
+      {
+        "name": "profile-public.png",
+        "width": 1440,
+        "height": 1000,
+        "exitCode": 0,
+        "sha256": "4ec4109b9299543d8da4331ec421b672340f6fc354bfd811ac33cfe86759e52f"
+      },
+      {
+        "name": "profile-public-narrow.png",
+        "width": 700,
+        "height": 600,
+        "exitCode": 0,
+        "sha256": "3eab26bb2c7860a41747f1035e1d2d66b94e8a10784393a85c29aea3ed4f2dea"
+      },
+      {
+        "name": "profile-public-light.png",
+        "width": 1440,
+        "height": 1000,
+        "exitCode": 0,
+        "sha256": "9a0727a03ba211711cc8cf926826ce30a4141b115742e01bb45899d0d9dff7dc"
+      },
+      {
+        "name": "profile-followers-signed-out.png",
+        "width": 700,
+        "height": 600,
+        "exitCode": 0,
+        "sha256": "bded4b8769b76b54d5fe015766ee51d1b57f60769ad1eeae8167b3b557ccfac1"
+      },
+      {
+        "name": "reference-fonts/home-desktop.png",
+        "width": 1440,
+        "height": 1000,
+        "exitCode": 0,
+        "sha256": "d16bee4693d6c8edda96fc7968585415ec33aa5dd664f5c8a74a764d6b71b6a3"
+      },
+      {
+        "name": "reference-fonts/home-narrow.png",
+        "width": 700,
+        "height": 500,
+        "exitCode": 0,
+        "sha256": "413b9b27103889fb54b5314365a4640b197e405ff952b7a56ca90e6579ea0252"
+      },
+      {
+        "name": "reference-fonts/avatar-signed-out.png",
+        "width": 1440,
+        "height": 1000,
+        "exitCode": 0,
+        "sha256": "f003301b39e91fed088c03f96892037f0f3f3153a811a126baa18acc60f7687c"
+      },
+      {
+        "name": "reference-fonts/device-preferences-dark.png",
+        "width": 1440,
+        "height": 1000,
+        "exitCode": 0,
+        "sha256": "f4fd2aa059abc5735020fa6ddd89170e3e54094ffafad6917af6c6b5916b728c"
+      },
+      {
+        "name": "reference-fonts/device-preferences-light.png",
+        "width": 1440,
+        "height": 1000,
+        "exitCode": 0,
+        "sha256": "22c904cfa76c1d17b956c62f5ee27afc6477649fa91ceaa70890d52ddeb2359e"
+      },
+      {
+        "name": "reference-fonts/device-preferences-light-narrow.png",
+        "width": 700,
+        "height": 500,
+        "exitCode": 0,
+        "sha256": "fb244e62bd51eb403fd87c32835f1680f45e6b3e835d1b5e59a1dbb5f5d10e63"
+      },
+      {
+        "name": "reference-fonts/avatar-light.png",
+        "width": 1440,
+        "height": 1000,
+        "exitCode": 0,
+        "sha256": "b125e7ad411049a668448e2dff1cb0d4f17fabd0435767345c1b9241aa042296"
+      },
+      {
+        "name": "reference-fonts/profile-public.png",
+        "width": 1440,
+        "height": 1000,
+        "exitCode": 0,
+        "sha256": "e733bc7bce9f4a963831bc668de0eea8d5b92b79e78c8273ca0ab3a9ae25e3d4"
+      },
+      {
+        "name": "reference-fonts/profile-public-narrow.png",
+        "width": 700,
+        "height": 600,
+        "exitCode": 0,
+        "sha256": "e86566738b478510e8c184376831008b7145ba984f4fd046d6400ce1489658ad"
+      },
+      {
+        "name": "reference-fonts/profile-public-light.png",
+        "width": 1440,
+        "height": 1000,
+        "exitCode": 0,
+        "sha256": "e5d87ba3676ec6c7dc9272f1d0dbf185a148c1d52d04f891b8b7e50e93191795"
+      },
+      {
+        "name": "reference-fonts/profile-followers-signed-out.png",
+        "width": 700,
+        "height": 600,
+        "exitCode": 0,
+        "sha256": "4b337f335b08e1449fc5d72d712eb04f798c8b68e6bdabe718b18352a9c639f9"
+      }
+    ],
+    "fontManifest": {
+      "source": {
+        "deployment": "version-2c6fd5e09aaf4cfa",
+        "packages": [
+          {
+            "url": "https://setup.rbxcdn.com/version-2c6fd5e09aaf4cfa-content-fonts.zip",
+            "sha256": "21f2759a5148c427118911ae402be2a2def56f29bedbd33ace3ed2ed714422fb"
+          },
+          {
+            "url": "https://setup.rbxcdn.com/version-2c6fd5e09aaf4cfa-extracontent-luapackages.zip",
+            "sha256": "90cade7d69c9970a107f6df19cbf5a9115c3fe63fbd0d4065d534aca83c32883"
+          }
+        ]
+      },
+      "fonts": {
+        "BuilderSans-Regular.otf": "40a248a2229bdd7f0c8f924ef8c94356437d903ac58cf69a06217b9382e88af4",
+        "BuilderSans-Bold.otf": "30a9f5a26fd341c2b4a8ee1418b3061445c7c6ce8b4b2565b04480c1b1328af4",
+        "BuilderSans-Medium.otf": "9f2d5253ab8ecefddfdebaef4c578eb3d1a2985589615604982d84fcabf6221d",
+        "BuilderSans-ExtraBold.otf": "0837070a1713fc7647e74ec51b80ab9d4bce6af5448117c5711bc8a139f3adf0",
+        "BuilderIcons-Regular.ttf": "1124f350be399fc359e27713d8d1b295eca65c0acb32971f0bbea1baaf2df95a",
+        "BuilderIcons-Filled.ttf": "eef345e97315269009f7a2bcc426f6dc03ac09a3971cb50004bcf83e9bd5963a"
+      }
+    },
+    "packageSha256": {
+      "rsblox.exe": "541581ec373110c6ce08d9bf1cb4f589fcd296732265f8feea060d574c3738b7",
+      "rsblox-android-arm64.apk": "8ce46b2ac59648c6709d3b5c8b045453820367d92f47fcad3b1c72cf802a145c"
+    },
+    "nativeLinux": {
+      "scope": "Actual pointer/keyboard navigation from featured and all-creation cards to details and back, View All and main drilldown return, separate read-only public Avatar, horizontal wearing scroll, narrow vertical scroll and detail return preserving both scroll positions.",
+      "exitCode": 0,
+      "captures": [
+        {
+          "name": "profile-platform-content-all-creations.png",
+          "width": 1440,
+          "height": 1000,
+          "sha256": "43f59993b56d1dddede1c11d6a6ef1a2f1e8f5fa945b16b3402a16a126c19557"
+        },
+        {
+          "name": "profile-platform-content-avatar-return.png",
+          "width": 1440,
+          "height": 1000,
+          "sha256": "9ecf603e5b312bc39bbc091c0f50127453cf2eff237a9ec936017f402d437fd7"
+        },
+        {
+          "name": "profile-platform-content-creation-detail.png",
+          "width": 1440,
+          "height": 1000,
+          "sha256": "c9389655e9a884de9e41d7680fac60b4357ad4357e5947d63277c9e93addc5ce"
+        },
+        {
+          "name": "profile-platform-content-creation-return.png",
+          "width": 1440,
+          "height": 1000,
+          "sha256": "43f59993b56d1dddede1c11d6a6ef1a2f1e8f5fa945b16b3402a16a126c19557"
+        },
+        {
+          "name": "profile-platform-content-featured-detail.png",
+          "width": 1440,
+          "height": 1000,
+          "sha256": "4a29c4e0a99a78cc7efc9db3d752257ecf024be5992dad355f10bd4630aaadf1"
+        },
+        {
+          "name": "profile-platform-content-featured-return.png",
+          "width": 1440,
+          "height": 1000,
+          "sha256": "cdbb0dadc58e480e87e69a19110725bda5eeadea48b249a7a8dc5d390c35db50"
+        },
+        {
+          "name": "profile-platform-content-narrow-featured-detail.png",
+          "width": 700,
+          "height": 600,
+          "sha256": "eb829a7fe010df163f3e850f569ab74cf6a8a653cbb1371bd914938c142863be"
+        },
+        {
+          "name": "profile-platform-content-narrow-games.png",
+          "width": 700,
+          "height": 600,
+          "sha256": "cc9a97b669a3c651dde6dc8d124c85a94352a07095f24b91e78a50e7b3d48247"
+        },
+        {
+          "name": "profile-platform-content-narrow-scroll-return.png",
+          "width": 700,
+          "height": 600,
+          "sha256": "1f58972087fe17cf116823b356cd1c0572c0620673b803f94c02b96b7b32c158"
+        },
+        {
+          "name": "profile-platform-content-overview-desktop.png",
+          "width": 1440,
+          "height": 1000,
+          "sha256": "037a9d4fcd4eca54066732bb4b54e8c3cfc576b66a088b90ec3dd9d7fcba02c4"
+        },
+        {
+          "name": "profile-platform-content-overview-narrow.png",
+          "width": 700,
+          "height": 600,
+          "sha256": "2ba072a8c3b88915f105f57a9149c9a695e0b6a2e72670439dfe436c2447d75d"
+        },
+        {
+          "name": "profile-platform-content-overview-return.png",
+          "width": 1440,
+          "height": 1000,
+          "sha256": "84c4c6f3de3618bf3519a9b9a7192913631a4714dfd42d793fd2fd37cf85366d"
+        },
+        {
+          "name": "profile-platform-content-public-avatar.png",
+          "width": 1440,
+          "height": 1000,
+          "sha256": "ed2519dd0d2a9af45c770bba07ec57307de73f2d4a3286bf24f61b1aa7c081e9"
+        },
+        {
+          "name": "profile-platform-content-wearing-scrolled.png",
+          "width": 1440,
+          "height": 1000,
+          "sha256": "ce1d0bbafd1c42e351e985b25ae7ff2e529968bfa862f5d8d1b9195a6b5e4fe6"
+        }
+      ]
+    }
   }
 }

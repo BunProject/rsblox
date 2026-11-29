@@ -43,7 +43,7 @@ Windows／Android 建置 [46232589302](https://github.com/BunProject/rsblox/acti
 
 Header 增量的原版／備用字型測試各 70 項通過、11 項有意略過；實際匿名 ProfilePlatform header contract 通過，19 項來源解析測試通過。Linux all-target／Windows／Android Clippy 已通過；真實原生 Linux 1440×1000／700×600 畫面已檢查，三個 false 計數按鈕點按後維持原頁，正常關閉退出 0。新增控制項測試覆蓋 true／false／缺席 flag、未取得 header、舊帳號成功／失敗回應、Users HTTP 429 與作品回應晚於帳號切換。Windows／Android [46236413621](https://github.com/BunProject/rsblox/actions/runs/46236413621) 已通過：18 張 PNG、六個字型與兩個安裝包獨立核對；兩種字型的 Profile／Followers 共四張畫面已檢查，顯示真實 header 與停用計數。完整記錄見 `ui-reference/rsblox-windows-captures.json` 的 `profilePlatformHeaderVerification`；這仍不是登入後或 Windows 點按驗證。
 
-有序內容增量的原版／備用字型測試各 73 項通過、12 項有意略過；3 項實際公開 Profile contract 通過，包括原版 ProfilePlatform、Asset／Bundle catalog POST、精選遊戲順序和真實 CDN 圖片。19 項來源解析測試通過。原生 Linux 實際操作已檢查精選作品／全部作品 → 詳情 → 返回、公開 Avatar → 返回、穿戴橫向捲動與窄版縱向捲動；正常關閉退出 0。捲動曾觸發逐張縮圖請求的 429，已改為合併穿戴縮圖、單一在途批次與最多八個同時 CDN 下載；修正後重跑不再出現該錯誤。這些仍不代表登入後操作或 Windows 互動驗證；Windows 新增主內容窄版／light 啟動畫面 gate，待實際建置產物驗證。
+有序內容增量的原版／備用字型測試各 73 項通過、12 項有意略過；3 項實際公開 Profile contract 通過，包括原版 ProfilePlatform、Asset／Bundle catalog POST、精選遊戲順序和真實 CDN 圖片。19 項來源解析測試通過。原生 Linux 實際操作已檢查精選作品／全部作品 → 詳情 → 返回、公開 Avatar → 返回、穿戴橫向捲動與窄版縱向捲動；正常關閉退出 0。捲動曾觸發逐張縮圖請求的 429，已改為合併穿戴縮圖、單一在途批次與最多八個同時 CDN 下載；修正後重跑不再出現該錯誤。這些仍不代表登入後操作或 Windows 互動驗證；Windows／Android [46240779132](https://github.com/BunProject/rsblox/actions/runs/46240779132) 已通過，22 張 Windows PNG、六個原版字型及兩個安裝包已獨立核對；兩種字型的 Profile 寬／窄／light 與 Followers 共八張畫面已檢查。備用字型寬版成功顯示真實穿戴商品和作品；其餘五張主內容畫面如實呈現 catalog HTTP 429 與 Retry items，header 和作品仍可用，不能把這五張當成穿戴載入成功。完整證據記於 `profilePlatformContentVerification`，兩個安裝包均不含專有字型。
 
 ### 接續補全
 
