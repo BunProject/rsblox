@@ -17,6 +17,7 @@ mod more;
 mod about;
 mod menu_list;
 mod settings;
+mod search;
 
 use catalog::Experience;
 use egui::{Align2, FontId, Pos2, Rect, RichText, Sense, Stroke, Vec2};
@@ -74,6 +75,7 @@ pub struct ClientApp {
     options: LaunchOptions,
     page: Page,
     search: String,
+    search_suggestions: search::Suggestions,
     category: String,
     home: catalog::Feed,
     charts: catalog::Feed,
@@ -119,6 +121,7 @@ impl ClientApp {
             page: match options.avatar || options.avatar_user.is_some() { true => Page::Avatar, false => Page::Home },
             options,
             search: String::new(),
+            search_suggestions: search::Suggestions::default(),
             category: "All".into(),
             home, charts, all_source: Page::Home, collection: None,
             search_feed, search_requested: String::new(),
@@ -144,6 +147,7 @@ impl ClientApp {
     fn poll(&mut self, ctx: &egui::Context) {
         let user = self.account.session.as_ref().map(|session| session.profile.id);
         if self.navigation_user != user {
+            self.search_suggestions.close();
             self.navigation_user = user;
             self.navigation_headshot = None;
             self.navigation_headshot_rx = None;
@@ -189,6 +193,7 @@ impl ClientApp {
         self.page = page;
         if page == Page::Home || page == Page::Charts { self.all_source = page; }
         self.search.clear();
+        self.search_suggestions.close();
         self.search_requested.clear();
         self.search_dispatched.clear();
         self.search_feed.prepare_search();
@@ -225,6 +230,8 @@ impl ClientApp {
         self.more.sync_session(self.account.session.clone());
         self.more.poll();
         if ctx.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::Escape)) {
+            self.search_suggestions.close();
+            ctx.memory_mut(|memory| memory.surrender_focus(egui::Id::new("experience-search")));
             if self.dialog.is_none() && !self.account.open {
                 match self.page {
                     Page::Experience => self.page = self.detail_return,
@@ -351,27 +358,22 @@ impl ClientApp {
                     let account_width = ui.painter().layout_no_wrap(label.clone(), FontId::new(14.0, egui::FontFamily::Name("bold".into())), TEXT).size().x + 28.0;
                     let reserved = account_width.max(84.0) + match narrow { true => 16.0, false => 166.0 };
                     let width = (ui.available_width() - reserved).clamp(170.0, 720.0);
-                    egui::Frame::new().fill(HOVER).corner_radius(8).inner_margin(egui::Margin::symmetric(12, 6))
-                        .show(ui, |ui| {
-                            ui.horizontal(|ui| {
-                                let (rect, _) = ui.allocate_exact_size(Vec2::splat(21.0), Sense::hover());
-                                icon(ui.painter(), rect, "search", MUTED);
-                                let response = ui.add_sized([width - 59.0, 24.0], egui::TextEdit::singleline(&mut self.search)
-                                    .id(egui::Id::new("experience-search")).hint_text("Search experiences")
-                                    .font(FontId::proportional(16.0)).frame(egui::Frame::NONE));
-                                if response.lost_focus() && ui.input(|input| input.key_pressed(egui::Key::Enter)) {
-                                    let query = self.search.trim();
-                                    if !query.is_empty() && query != self.search_requested {
-                                        self.search_requested = query.to_owned();
-                                        self.collection = None;
-                                        self.page = Page::All;
-                                    }
-                                }
-                                if ui.input_mut(|input| input.consume_key(egui::Modifiers::CTRL, egui::Key::K)) {
-                                    response.request_focus();
-                                }
-                            });
-                        });
+                    match self.search_suggestions.show(ui, &mut self.search, width, self.options.offline, self.account.session.clone()) {
+                        Some(search::Action::Confirm(query)) => {
+                            let query = query.trim();
+                            if !query.is_empty() && query != self.search_requested {
+                                self.search = query.to_owned();
+                                self.search_requested = query.to_owned();
+                                self.collection = None;
+                                self.page = Page::All;
+                            }
+                        },
+                        Some(search::Action::Cancel) => match self.options.offline {
+                            true => self.search.clear(),
+                            false => self.search.clone_from(&self.search_requested),
+                        },
+                        None => {},
+                    }
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         if ui.add(egui::Button::new(bold(label, 14.0).color(BACKGROUND)).fill(TEXT).min_size(Vec2::new(84.0, 36.0))).clicked() {
                             self.dialog = None;

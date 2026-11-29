@@ -113,6 +113,7 @@ pub fn icon_variant(painter: &egui::Painter, rect: Rect, name: &str, color: Colo
         "connections" => ('\u{f20e}', '\u{ebf2}'),
         "more" => ('\u{f131}', '\u{ea95}'),
         "search" => ('\u{f182}', '\u{eb1c}'),
+        "clear" => ('\u{f133}', '\u{ea6a}'),
         "bell" => ('\u{f115}', '\u{ea35}'),
         "settings" => ('\u{f15c}', '\u{eb20}'),
         "robux" => ('\u{f1d2}', '\u{ec02}'),

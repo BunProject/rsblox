@@ -52,19 +52,19 @@ See [build instructions](docs/BUILDING.md) for toolchain versions, local builds,
 
 - Dark native player shell with Home, Charts, Avatar and Connections navigation.
 - Responsive experience grid and a real account-backed Connections carousel.
-- Search by experience name, creator, or genre; category filters and empty states.
+- Global experience search with real legacy autocomplete, arrow/pointer selection, Enter confirmation and clear/Cancel; local feed filters remain available offline.
 - Public experience metadata, ratings, and thumbnails from Roblox APIs.
 - Full-window experience pages with a large screenshot gallery, creator/metadata, About, game-pass Store, paginated Servers, favorites and working browser links.
 - Real Connections, incoming requests, people search, presence/headshots, request/accept/ignore/remove actions and pagination.
 - More → Settings: source-reconstructed desktop list with policy-selected Spending/Billing labels and a real persisted **Device Preferences → Reduce motion** control. Account/security/payment destinations and other preferences are still incomplete.
 - The gear opens app tools with account management, refresh, Connections visibility and **Export log**: native desktop Save As or Android share/export chooser; bounded protocol/schema diagnostics without session credentials or response bodies. Explicit offline mode is also available.
-- **Ctrl+K** to focus search; **Escape** to clear search / dismiss a dialog.
+- **Ctrl+K** to focus search; **Escape** to cancel a search draft / dismiss a dialog.
 - PNG screenshot capture for checking the actual native window.
 - Roblox browser-code sign-in using rustudio's QuickLogin, account identity, system-keyring persistence, and local logout.
 - Avatar wardrobe/inventory, equipped items, R6/R15, body scale/skin tone, accessory adjustments, layered-clothing metadata, and saved-character management.
 - Native textured/depth-tested 3D saved-avatar rendering with drag-to-orbit, scroll/pinch zoom, Reset view and optional 2D thumbnails.
 
-Home no longer has a fixed game list or fabricated Continue history. Signed-in Home requests Roblox's Omni discovery feed, preserving returned collection titles, experience order and page tokens. Continue appears only when Roblox returns it. Signed-out Home browses public Charts collections, without pretending they are personal history/recommendations. Charts uses the actual Charts service, not a local player-count sort. See All stays within its selected collection. Search/filter applies to the loaded feed; it is not global Roblox search. API failures remain visible instead of falling back to a curated selection.
+Home no longer has a fixed game list or fabricated Continue history. Signed-in Home requests Roblox's Omni discovery feed, preserving returned collection titles, experience order and page tokens. Continue appears only when Roblox returns it. Signed-out Home browses public Charts collections, without pretending they are personal history/recommendations. Charts uses the actual Charts service, not a local player-count sort. See All stays within its selected collection. Online search uses Roblox's blended search service and renders its Game groups in server order; typing retrieves real legacy suggestions without replacing the last confirmed results. Offline search filters the loaded feed. User/Text groups, SDUI autocomplete/results, history and search pagination are not implemented. API failures remain visible instead of falling back to a curated selection.
 
 **Not connected yet:** party/chat, notifications, account balances, and game launching. Play and Join stay disabled. The 3D viewer renders Roblox's saved-state OBJ/MTL export, not an animated local rig or unsaved clothing/body drafts. Emote-wheel assignment remains unimplemented. Original-client pixel parity remains unverified.
 
@@ -134,6 +134,7 @@ Screenshot mode waits for background public/account/avatar data and images to fi
 | `../.github/workflows/build.yml` | Windows EXE and Android APK artifact builds |
 | `tools/build_android.sh` | Native Android build, lint, signature verification and checksum |
 | `src/lib.rs` | Player shell, Home, search, Charts, full-page navigation, screenshot capture |
+| `src/search.rs` | Original legacy autocomplete service, search field, suggestion selection and isolated request state |
 | `src/account.rs` | Browser login, isolated keyring, authenticated transport and account dialog |
 | `src/connections_api.rs`, `src/connections.rs` | Real friends, requests, search, presence and account-isolated social UI |
 | `src/experience.rs` | Full-page experience media, metadata, Store, Servers and favorites |

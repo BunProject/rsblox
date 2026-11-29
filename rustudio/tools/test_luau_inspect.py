@@ -192,6 +192,32 @@ class OriginalBytecodeTests(unittest.TestCase):
         self.assertEqual(image_instructions[image_end - 5:image_end], ["R2 = Vector2.new", "R3 = 48", "R4 = 48", "R2(R3, R4); returns=1", "R1['ImageRectSize'] = R2"])
         self.assertEqual(data_table(migration[0])["uiblox"]["icons/status/imageunavailable"], {"name": "image", "variant": "Filled"})
 
+    def test_legacy_autocomplete_types_service_and_control_geometry_follow_original(self):
+        bundled, _ = parse(self.modules[21][2])
+        self.assertIn("%sgames-autocomplete/v1/get-suggestion/%s", bundled[49072].constants)
+        self.assertIn("%sgames-autocomplete/v2/get-suggestion/%s", bundled[49004].constants)
+        entry_types = next(constant(bundled[49028], index) for index, value in enumerate(bundled[49028].constants)
+                           if isinstance(value, tuple) and value[0] == "table-values")
+        self.assertEqual(entry_types, {"Rich": 0, "Keyword": 1})
+        self.assertIn("LuaAppSearchAutocompleteDebounceMs", bundled[49326].constants)
+        self.assertIn("R3 = 200", [describe(bundled[49326], instruction) for instruction in instructions(bundled[49326])])
+        self.assertIn("LuaAppAutocompleteSearchTextMaxLen", bundled[49347].constants)
+        self.assertIn("R3 = 35", [describe(bundled[49347], instruction) for instruction in instructions(bundled[49347])])
+        metrics = next(constant(bundled[34217], index) for index, value in enumerate(bundled[34217].constants)
+                       if isinstance(value, tuple) and value[0] == "table-values" and "SEARCH_MARGIN" in constant(bundled[34217], index))
+        self.assertEqual(metrics["CLEAR_IMAGE_SIZE"], 16)
+        self.assertEqual(metrics["CLEAR_IMAGE_PADDING"], 6)
+        self.assertEqual(metrics["CANCEL_BUTTON_PADDING"], 7)
+        modern = [describe(bundled[49394], instruction) for instruction in instructions(bundled[49394])]
+        self.assertIn("R7 = 36", modern)
+        self.assertIn("R9 = 24", modern)
+        self.assertIn("icons/actions/edit/clear_small", bundled[49411].constants)
+        for value in (56, 64, 24, -112):
+            self.assertTrue(any(line.endswith(f"= {value}") for line in
+                                [describe(bundled[49055], instruction) for instruction in instructions(bundled[49055])]))
+        for field in ("searchQuery", "canonicalTitle", "universeId"):
+            self.assertIn(field, bundled[49025].constants)
+
     def test_global_search_request_and_game_schema_follow_original(self):
         deferred, _ = parse(self.modules[22][2])
         bundled, _ = parse(self.modules[21][2])

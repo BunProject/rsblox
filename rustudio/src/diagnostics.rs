@@ -17,6 +17,11 @@ pub(crate) fn event(component: &str, message: &str) {
 
 pub(crate) fn endpoint(address: &str) -> String {
     let Ok(url) = url::Url::parse(address) else { return "invalid-url".into() };
+    for prefix in ["/games-autocomplete/v1/get-suggestion/", "/games-autocomplete/v2/get-suggestion/"] {
+        if url.host_str() == Some("apis.roblox.com") && url.path().starts_with(prefix) {
+            return format!("apis.roblox.com{prefix}<query>");
+        }
+    }
     let path = url.path_segments().into_iter().flatten().map(|part| {
         if part.len() > 40 || part.bytes().all(|b| b.is_ascii_digit()) { return "<id>" }
         part
@@ -142,11 +147,16 @@ mod tests {
             "https://users.roblox.com/v1/users/123?cookie=QUERY_SECRET").err().unwrap();
         assert!(error.contains("field _id"));
         let _: Result<std::collections::BTreeMap<String, u64>> = decode(serde_json::json!({"PRIVATE_MAP_KEY":"PRIVATE_MAP_VALUE"}), "https://avatar.roblox.com/v1/avatar-rules");
+        for version in ["v1", "v2"] {
+            let address = format!("https://apis.roblox.com/games-autocomplete/{version}/get-suggestion/SEARCH_PREFIX_SECRET");
+            http("GET", &address, 200, std::time::Duration::ZERO);
+            assert_eq!(endpoint(&address), format!("apis.roblox.com/games-autocomplete/{version}/get-suggestion/<query>"));
+        }
         let file = std::env::temp_dir().join(format!("rsblox-export-test-{}.txt", std::process::id()));
         save(&file).unwrap();
         let log = std::fs::read_to_string(&file).unwrap();
         assert!(log.contains("users.roblox.com/v1/users/<id>"));
-        for secret in ["PRIVATE_RESPONSE_SECRET", "COOKIE_SECRET", "QUERY_SECRET", "PRIVATE_MAP_KEY", "PRIVATE_MAP_VALUE"] { assert!(!log.contains(secret)); }
+        for secret in ["PRIVATE_RESPONSE_SECRET", "COOKIE_SECRET", "QUERY_SECRET", "PRIVATE_MAP_KEY", "PRIVATE_MAP_VALUE", "SEARCH_PREFIX_SECRET"] { assert!(!log.contains(secret)); }
         std::fs::remove_file(file).unwrap();
     }
 }

@@ -274,9 +274,9 @@ impl Feed {
 
 #[derive(Deserialize)]
 #[serde(untagged)]
-enum Identifier { Number(u64), Text(String) }
+pub(crate) enum Identifier { Number(u64), Text(String) }
 impl Identifier {
-    fn text(&self) -> String {
+    pub(crate) fn text(&self) -> String {
         match self { Self::Number(id) => id.to_string(), Self::Text(id) => id.clone() }
     }
 }
