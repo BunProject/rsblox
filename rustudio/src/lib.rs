@@ -48,6 +48,7 @@ enum Page {
     Experience,
     More,
     About,
+    SafetySupport,
     AppInformation,
     Settings,
     DevicePreferences,
@@ -56,6 +57,7 @@ enum Page {
 #[derive(Clone, Debug, PartialEq)]
 enum Dialog {
     Settings,
+    LogOut,
 }
 
 pub struct ClientApp {
@@ -72,6 +74,9 @@ pub struct ClientApp {
     category: String,
     home: catalog::Feed,
     charts: catalog::Feed,
+    search_feed: catalog::Feed,
+    search_requested: String,
+    search_dispatched: String,
     all_source: Page,
     collection: Option<String>,
     dialog: Option<Dialog>,
@@ -98,6 +103,7 @@ impl ClientApp {
         if let Some(user) = options.avatar_user { avatar.preview_user(ctx, user); }
         let home = catalog::Feed::new(options.offline);
         let charts = catalog::Feed::new(options.offline);
+        let search_feed = catalog::Feed::new(options.offline);
         let mut app = Self {
             account,
             avatar,
@@ -111,6 +117,8 @@ impl ClientApp {
             search: String::new(),
             category: "All".into(),
             home, charts, all_source: Page::Home, collection: None,
+            search_feed, search_requested: String::new(),
+            search_dispatched: String::new(),
             dialog: None,
             started: Instant::now(),
             screenshot_requested: false,
@@ -136,10 +144,15 @@ impl ClientApp {
         }
         self.home.poll(ctx);
         self.charts.poll(ctx);
+        self.search_feed.poll(ctx);
+    }
+
+    fn search_query(&self) -> &str {
+        match self.options.offline { true => self.search.trim(), false => &self.search_requested }
     }
 
     fn open_experience(&mut self, ctx: &egui::Context, id: u64) {
-        let game = self.home.games.iter().chain(&self.charts.games).find(|game| game.universe_id == id).cloned()
+        let game = self.home.games.iter().chain(&self.charts.games).chain(&self.search_feed.games).find(|game| game.universe_id == id).cloned()
             .unwrap_or_else(|| Experience { universe_id: id, place_id: 0, name: "Loading…".into(), creator: String::new(),
                 description: String::new(), playing: None, rating: None, genre: String::new() });
         self.detail_return = self.page;
@@ -152,16 +165,21 @@ impl ClientApp {
         self.page = page;
         if page == Page::Home || page == Page::Charts { self.all_source = page; }
         self.search.clear();
+        self.search_requested.clear();
+        self.search_dispatched.clear();
+        self.search_feed.prepare_search();
         self.category = "All".into();
         self.collection = None;
         self.dialog = None;
     }
 
     fn feed(&self) -> &catalog::Feed {
+        if !self.options.offline && !self.search_query().is_empty() { return &self.search_feed; }
         if self.page == Page::Charts || (self.page == Page::All && self.all_source == Page::Charts) { return &self.charts }
         &self.home
     }
     fn feed_mut(&mut self) -> &mut catalog::Feed {
+        if !self.options.offline && !self.search_query().is_empty() { return &mut self.search_feed; }
         if self.page == Page::Charts || (self.page == Page::All && self.all_source == Page::Charts) { return &mut self.charts }
         &mut self.home
     }
@@ -187,6 +205,7 @@ impl ClientApp {
                 match self.page {
                     Page::Experience => self.page = self.detail_return,
                     Page::About => self.go(Page::More),
+                    Page::SafetySupport => self.go(Page::More),
                     Page::AppInformation => self.go(Page::About),
                     Page::Settings => self.go(Page::More),
                     Page::DevicePreferences => self.go(Page::Settings),
@@ -197,19 +216,35 @@ impl ClientApp {
             self.account.close();
             self.avatar.close_dialog();
             self.connections.close_dialog();
-            self.search.clear();
+            match self.options.offline {
+                true => self.search.clear(),
+                false => self.search.clone_from(&self.search_requested),
+            }
         }
         self.navigation(ui);
         self.top_bar(ui);
-        if self.page == Page::Avatar && !self.search.trim().is_empty() { self.page = Page::All; }
+        if !self.options.offline {
+            if self.search_feed.set_search_session(self.account.session.clone()) {
+                self.search_dispatched.clear();
+                self.search_feed.prepare_search();
+            }
+            if !self.search_requested.is_empty() && self.search_dispatched != self.search_requested {
+                self.category = "All".into();
+                self.search_feed.prepare_search();
+                self.search_dispatched.clone_from(&self.search_requested);
+                self.search_feed.search(&ctx, &self.search_requested, self.account.session.clone());
+            }
+        }
+        if self.page == Page::Avatar && !self.search_query().is_empty() { self.page = Page::All; }
         egui::CentralPanel::default()
-            .frame(egui::Frame::new().fill(BACKGROUND).inner_margin(match self.page { Page::More | Page::About | Page::AppInformation | Page::Settings | Page::DevicePreferences => egui::Margin::ZERO, _ => egui::Margin::symmetric(32, 22) }))
+            .frame(egui::Frame::new().fill(BACKGROUND).inner_margin(match self.page { Page::More | Page::About | Page::SafetySupport | Page::AppInformation | Page::Settings | Page::DevicePreferences => egui::Margin::ZERO, _ => egui::Margin::symmetric(32, 22) }))
             .show(ui, |ui| {
-                egui::ScrollArea::vertical().id_salt(("page", self.page as u8, self.search.is_empty(), self.details.game.as_ref().map(|game| game.universe_id), self.collection.as_deref()))
+                egui::ScrollArea::vertical().id_salt(("page", self.page as u8, self.search_query().is_empty(), self.details.game.as_ref().map(|game| game.universe_id), self.collection.as_deref()))
                     .auto_shrink([false, false]).show(ui, |ui| self.content(ui));
             });
         self.home.fetch_images(&ctx);
         self.charts.fetch_images(&ctx);
+        self.search_feed.fetch_images(&ctx);
         self.show_dialog(&ctx);
         self.account.show(&ctx, self.options.offline);
     }
@@ -230,7 +265,7 @@ impl ClientApp {
                     ("Charts", "charts", self.page == Page::Charts || self.page == Page::All),
                     ("Avatar", "avatar", self.page == Page::Avatar),
                     ("Party", "party", false),
-                    ("More", "more", matches!(self.page, Page::More | Page::About | Page::AppInformation | Page::Settings | Page::DevicePreferences)),
+                    ("More", "more", matches!(self.page, Page::More | Page::About | Page::SafetySupport | Page::AppInformation | Page::Settings | Page::DevicePreferences)),
                 ] {
                     ui.add_enabled_ui(name != "Party", |ui| {
                         // NavigationTab stacked: icon 28, line 14, gap 4, top/bottom padding 8.
@@ -267,8 +302,8 @@ impl ClientApp {
         egui::Panel::top("top-bar").exact_size(64.0).resizable(false).show_separator_line(false)
             .frame(egui::Frame::new().fill(BACKGROUND).inner_margin(egui::Margin::symmetric(32, 12)))
             .show(ui, |ui| {
-                if matches!(self.page, Page::About | Page::AppInformation | Page::Settings | Page::DevicePreferences) {
-                    if about::header(ui, matches!(self.page, Page::About | Page::Settings)) {
+                if matches!(self.page, Page::About | Page::SafetySupport | Page::AppInformation | Page::Settings | Page::DevicePreferences) {
+                    if about::header(ui, matches!(self.page, Page::About | Page::SafetySupport | Page::Settings)) {
                         self.go(match self.page { Page::AppInformation => Page::About, Page::DevicePreferences => Page::Settings, _ => Page::More });
                     }
                     return;
@@ -289,6 +324,14 @@ impl ClientApp {
                                 let response = ui.add_sized([width - 59.0, 24.0], egui::TextEdit::singleline(&mut self.search)
                                     .id(egui::Id::new("experience-search")).hint_text("Search experiences")
                                     .font(FontId::proportional(16.0)).frame(egui::Frame::NONE));
+                                if response.lost_focus() && ui.input(|input| input.key_pressed(egui::Key::Enter)) {
+                                    let query = self.search.trim();
+                                    if !query.is_empty() && query != self.search_requested {
+                                        self.search_requested = query.to_owned();
+                                        self.collection = None;
+                                        self.page = Page::All;
+                                    }
+                                }
                                 if ui.input_mut(|input| input.consume_key(egui::Modifiers::CTRL, egui::Key::K)) {
                                     response.request_focus();
                                 }
@@ -317,9 +360,21 @@ impl ClientApp {
                 Some(more::Item::Friends) => self.go(Page::Connections),
                 Some(more::Item::Settings) => self.go(Page::Settings),
                 Some(more::Item::About) => self.go(Page::About),
-                Some(more::Item::Terms) => ui.ctx().open_url(egui::OpenUrl::new_tab("https://www.roblox.com/info/terms")),
-                Some(more::Item::LogOut) => self.account.sign_out(ui.ctx()),
+                Some(more::Item::SafetySupport) => self.go(Page::SafetySupport),
+                Some(more::Item::CreateGames) => ui.ctx().open_url(egui::OpenUrl::new_tab(format!(
+                    "https://create.roblox.com/?utm_content=more_page&utm_source=UAP&utm_app_version={}&utm_app_id=unknown&utm_btid=0",
+                    env!("CARGO_PKG_VERSION")
+                ))),
+                Some(more::Item::Terms) => ui.ctx().open_url(egui::OpenUrl::new_tab(self.more.terms_url())),
+                Some(more::Item::GiftCards) => ui.ctx().open_url(egui::OpenUrl::new_tab(self.more.gift_cards_url().to_string())),
+                Some(more::Item::LogOut) => self.dialog = Some(Dialog::LogOut),
                 _ => {},
+            }
+            return;
+        }
+        if self.page == Page::SafetySupport {
+            if menu_list::show(ui, "safety-support-row", &[("Help", true), ("Report and Appeals", false)]) == Some(0) {
+                ui.ctx().open_url(egui::OpenUrl::new_tab("https://www.roblox.com/help"));
             }
             return;
         }
@@ -366,14 +421,14 @@ impl ClientApp {
             if self.avatar.show(ui) { self.account.open = true; }
             return;
         }
-        self.feed_mut().ensure_loaded(ui.ctx());
-        let searching = !self.search.trim().is_empty();
+        if self.search_query().is_empty() || self.options.offline { self.feed_mut().ensure_loaded(ui.ctx()); }
+        let searching = !self.search_query().is_empty();
         let title = match searching {
             true => "Search",
             false => match self.page {
                 Page::Home => "Home", Page::Charts => "Charts",
                 Page::All => self.collection.as_ref().and_then(|id| self.feed().collections.iter().find(|collection| collection.id == *id)).map(|collection| collection.title.as_str()).unwrap_or("Experiences"),
-                Page::Avatar => "Avatar", Page::Connections => "Connections", Page::Experience => "Experience", Page::More => "More", Page::About => "About", Page::AppInformation => "App Information", Page::Settings => "Settings", Page::DevicePreferences => "Device Preferences",
+                Page::Avatar => "Avatar", Page::Connections => "Connections", Page::Experience => "Experience", Page::More => "More", Page::About => "About", Page::SafetySupport => "Help & Safety", Page::AppInformation => "App Information", Page::Settings => "Settings", Page::DevicePreferences => "Device Preferences",
             },
         };
         let (heading, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 40.0), Sense::hover());
@@ -438,7 +493,7 @@ impl ClientApp {
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = 16.0;
                     for game in games {
-                        let response = game_card(ui, &game, self.feed().textures.get(&game.universe_id), 170.0);
+                        let response = game_card(ui, &game, self.feed().textures.get(&game.universe_id), self.feed().image_unavailable(game.universe_id), 170.0);
                         if ui.is_rect_visible(response.rect) { self.feed_mut().want_image(game.universe_id); }
                         if response.clicked() { opened = Some(game.universe_id); }
                     }
@@ -452,12 +507,19 @@ impl ClientApp {
 
     fn feed_controls(&mut self, ui: &mut egui::Ui) {
         if self.feed().loading { ui.horizontal(|ui| { ui.spinner(); ui.label("Loading experiences…"); }); }
-        if !self.feed().loading && self.feed().collections.is_empty() {
+        if !self.feed().loading && self.feed().collections.is_empty() && self.search_query().is_empty() {
             ui.label(match self.options.offline { true => "You're offline.", false => "No experiences available." });
         }
         if let Some(error) = self.feed().errors.first().cloned() {
             ui.label(RichText::new(error).color(MUTED));
-            if ui.button("Retry").clicked() { self.refresh(ui.ctx()); }
+            if ui.button("Retry").clicked() {
+                if !self.options.offline && !self.search_requested.is_empty() {
+                    self.search_feed.prepare_search();
+                    self.search_feed.search(ui.ctx(), &self.search_requested, self.account.session.clone());
+                    return;
+                }
+                self.refresh(ui.ctx());
+            }
         }
         if self.feed().next.is_some() && self.collection.is_none()
             && ui.add_enabled(!self.feed().loading, egui::Button::new("Load more")).clicked() {
@@ -467,20 +529,22 @@ impl ClientApp {
 
     fn catalog_page(&mut self, ui: &mut egui::Ui, searching: bool) {
         if searching {
-            ui.label(RichText::new(format!("Results for “{}”", self.search.trim())).color(MUTED));
+            ui.label(RichText::new(format!("Results for “{}”", self.search_query())).color(MUTED));
             ui.add_space(12.0);
         }
-        let genres = self.feed().games.iter().map(|game| game.genre.clone()).filter(|genre| !genre.is_empty()).collect::<std::collections::BTreeSet<_>>();
-        ui.horizontal_wrapped(|ui| {
-            for genre in std::iter::once("All".to_string()).chain(genres) {
-                if ui.add(egui::Button::new(&genre).selected(self.category == genre).corner_radius(20)).clicked() {
-                    self.category = genre;
+        if !searching || self.options.offline {
+            let genres = self.feed().games.iter().map(|game| game.genre.clone()).filter(|genre| !genre.is_empty()).collect::<std::collections::BTreeSet<_>>();
+            ui.horizontal_wrapped(|ui| {
+                for genre in std::iter::once("All".to_string()).chain(genres) {
+                    if ui.add(egui::Button::new(&genre).selected(self.category == genre).corner_radius(20)).clicked() {
+                        self.category = genre;
+                    }
                 }
-            }
-        });
-        ui.add_space(18.0);
-        let collection = self.collection.as_ref().and_then(|id| self.feed().collections.iter().find(|collection| collection.id == *id));
-        if self.collection.is_some() && collection.is_none() && !self.feed().loading {
+            });
+            ui.add_space(18.0);
+        }
+        let collection = (!searching).then_some(self.collection.as_ref()).flatten().and_then(|id| self.feed().collections.iter().find(|collection| collection.id == *id));
+        if !searching && self.collection.is_some() && collection.is_none() && !self.feed().loading {
             ui.label("This collection is no longer available.");
             if ui.button("Back").clicked() { self.go(self.all_source); }
             return;
@@ -491,16 +555,19 @@ impl ClientApp {
         };
         let indices = candidates.into_iter().filter(|index| {
             let game = &self.feed().games[*index];
-            game.matches(&self.search) && (self.category == "All" || game.genre == self.category)
+            (!self.options.offline && searching || game.matches(&self.search)) && (self.category == "All" || game.genre == self.category)
         }).collect::<Vec<_>>();
         if indices.is_empty() {
             if self.feed().loading { self.feed_controls(ui); return; }
+            if !self.feed().errors.is_empty() { self.feed_controls(ui); return; }
             ui.add_space(64.0);
             ui.vertical_centered(|ui| {
                 ui.label(bold("No experiences found", 24.0));
                 ui.label(RichText::new("Try another name, creator, or category.").color(MUTED));
                 if ui.button("Clear search and filters").clicked() {
                     self.search.clear(); self.category = "All".into();
+                    self.search_requested.clear(); self.search_dispatched.clear();
+                    self.search_feed.prepare_search();
                 }
             });
             self.feed_controls(ui);
@@ -517,7 +584,7 @@ impl ClientApp {
         let mut opened = None;
         egui::Grid::new(id).spacing(Vec2::new(16.0, 20.0)).show(ui, |ui| {
             for (slot, game) in games.iter().enumerate() {
-                let response = game_card(ui, game, self.feed().textures.get(&game.universe_id), width);
+                let response = game_card(ui, game, self.feed().textures.get(&game.universe_id), self.feed().image_unavailable(game.universe_id), width);
                 if ui.is_rect_visible(response.rect) { self.feed_mut().want_image(game.universe_id); }
                 if response.clicked() { opened = Some(game.universe_id); }
                 if (slot + 1) % columns == 0 { ui.end_row(); }
@@ -527,6 +594,24 @@ impl ClientApp {
     }
 
     fn show_dialog(&mut self, ctx: &egui::Context) {
+        if self.dialog == Some(Dialog::LogOut) {
+            let response = egui::Modal::new(egui::Id::new("logout-confirmation")).show(ctx, |ui| {
+                ui.set_width((ctx.content_rect().width() - 80.0).clamp(240.0, 400.0));
+                ui.label(bold("Log Out", 24.0));
+                ui.add_space(12.0);
+                ui.label("Are you sure you want to log out?");
+                ui.add_space(20.0);
+                ui.horizontal(|ui| {
+                    if ui.button("Cancel").clicked() { self.dialog = None; }
+                    if ui.button("Log Out").clicked() {
+                        self.dialog = None;
+                        self.account.sign_out(ctx);
+                    }
+                });
+            });
+            if response.should_close() { self.dialog = None; }
+            return;
+        }
         let Some(Dialog::Settings) = self.dialog else { return };
         let response = egui::Modal::new(egui::Id::new("client-dialog")).show(ctx, |ui| {
             ui.set_width((ctx.content_rect().width() - 80.0).clamp(240.0, 520.0));
@@ -628,21 +713,62 @@ impl eframe::App for ClientApp {
     }
 }
 
-fn artwork(ui: &egui::Ui, rect: Rect, texture: Option<&egui::TextureHandle>) {
+fn artwork(ui: &egui::Ui, rect: Rect, texture: Option<&egui::TextureHandle>, unavailable: bool) {
+    if !ui.is_rect_visible(rect) { return; }
     if let Some(texture) = texture {
-        egui::Image::new(texture).corner_radius(9).paint_at(ui, rect);
+        egui::Image::new(texture).corner_radius(8).paint_at(ui, rect);
         return;
     }
-    ui.painter().rect_filled(rect, 9, HOVER);
-    style::logo(ui.painter(), rect.center(), rect.width() * 0.2, HOVER);
-    ui.painter().text(rect.center_bottom() - Vec2::new(0.0, 17.0), Align2::CENTER_CENTER,
-        "Image unavailable", FontId::proportional(11.0), MUTED);
+    ui.painter().rect_filled(rect, 8, egui::Color32::from_rgba_unmultiplied(57, 59, 61, 128));
+    if unavailable {
+        style::icon_variant(ui.painter(), Rect::from_center_size(rect.center(), Vec2::splat(48.0)), "image-unavailable", egui::Color32::from_rgb(101, 102, 104), true);
+        return;
+    }
+    ui.ctx().request_repaint_after(std::time::Duration::from_millis(50));
+    let time = ui.input(|input| input.time as f32);
+    if ui.ctx().global_style().animation_time == 0.0 {
+        let pulse = (time * std::f32::consts::PI / 2.0).sin().powi(2);
+        let alpha = ((0.12 + 0.1 * pulse) * 255.0).round() as u8;
+        ui.painter().rect_filled(rect, 8, egui::Color32::from_rgba_unmultiplied(208, 217, 251, alpha));
+        return;
+    }
+    let mut mesh = egui::Mesh::default();
+    let radius = 8.0_f32.min(rect.width() / 2.0).min(rect.height() / 2.0);
+    let offset = (time * 2.0).rem_euclid(3.0) - 1.5;
+    let angle = 15.0_f32.to_radians();
+    let columns = 64;
+    let rows = 16;
+    for column in 0..=columns {
+        let x = rect.left() + rect.width() * column as f32 / columns as f32;
+        let corner_distance = (radius - (x - rect.left()).min(rect.right() - x)).max(0.0);
+        let inset = radius - (radius * radius - corner_distance * corner_distance).sqrt();
+        for row in 0..=rows {
+            let y = rect.top() + inset + (rect.height() - 2.0 * inset) * row as f32 / rows as f32;
+            let position = Pos2::new(x, y);
+            let normalized = position - rect.center();
+            let gradient = (0.5 + angle.cos() * normalized.x / rect.width()
+                + angle.sin() * normalized.y / rect.height() - offset).clamp(0.0, 1.0);
+            let highlight = 1.0 - (gradient * 2.0 - 1.0).abs();
+            let channel = |base: f32| (base + (255.0 - base) * highlight).round() as u8;
+            let alpha = ((0.12 + 0.18 * highlight) * 255.0).round() as u8;
+            mesh.colored_vertex(position, egui::Color32::from_rgba_unmultiplied(channel(208.0), channel(217.0), channel(251.0), alpha));
+        }
+        if column > 0 {
+            for row in 0..rows {
+                let current = column * (rows + 1) + row;
+                let previous = current - (rows + 1);
+                mesh.add_triangle(previous, previous + 1, current);
+                mesh.add_triangle(current, previous + 1, current + 1);
+            }
+        }
+    }
+    ui.painter().add(egui::Shape::mesh(mesh));
 }
 
-fn game_card(ui: &mut egui::Ui, game: &Experience, texture: Option<&egui::TextureHandle>, width: f32) -> egui::Response {
+fn game_card(ui: &mut egui::Ui, game: &Experience, texture: Option<&egui::TextureHandle>, unavailable: bool, width: f32) -> egui::Response {
     let (rect, response) = ui.allocate_exact_size(Vec2::new(width, width + 76.0), Sense::click());
     let cover = Rect::from_min_size(rect.min, Vec2::splat(width));
-    artwork(ui, cover, texture);
+    artwork(ui, cover, texture, unavailable);
     if response.hovered() {
         ui.painter().rect_stroke(cover.expand(2.0), 10, Stroke::new(2.0, MUTED), egui::StrokeKind::Outside);
     }
@@ -694,6 +820,107 @@ mod tests {
             egui::Shape::Text(text) => Some(text.galley.text().to_string()),
             _ => None,
         }).collect::<Vec<_>>().join("\n")
+    }
+
+    #[test]
+    fn game_art_distinguishes_loading_from_failure_without_false_error_text() {
+        let ctx = egui::Context::default();
+        style::install(&ctx);
+        for unavailable in [false, true] {
+            let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
+                artwork(ui, Rect::from_min_size(Pos2::ZERO, Vec2::splat(170.0)), None, unavailable);
+            });
+            output.textures_delta.clear();
+            assert!(!texts(&output).contains("Image unavailable"));
+            let glyphs = output.shapes.iter().filter(|shape| matches!(&shape.shape, egui::Shape::Text(_))).count();
+            assert_eq!(glyphs, usize::from(unavailable));
+            assert_eq!(output.shapes.iter().any(|shape| matches!(shape.shape, egui::Shape::Mesh(_))), !unavailable);
+        }
+    }
+
+    #[test]
+    fn game_art_uses_gradient_or_reduced_motion_pulse() {
+        let ctx = egui::Context::default();
+        style::install(&ctx);
+        let input = egui::RawInput { time: Some(0.75), ..Default::default() };
+        let mut output = ctx.run_ui(input, |ui| artwork(ui, Rect::from_min_size(Pos2::ZERO, Vec2::splat(170.0)), None, false));
+        let mesh = output.shapes.iter().find_map(|shape| match &shape.shape {
+            egui::Shape::Mesh(mesh) => Some(mesh),
+            _ => None,
+        }).unwrap();
+        assert!(mesh.vertices.iter().any(|vertex| vertex.color != mesh.vertices[0].color));
+        assert!(mesh.is_valid());
+        output.textures_delta.clear();
+        let mut style = (*ctx.global_style()).clone();
+        style.animation_time = 0.0;
+        ctx.set_global_style(style);
+        let input = egui::RawInput { time: Some(1.0), ..Default::default() };
+        let mut output = ctx.run_ui(input, |ui| artwork(ui, Rect::from_min_size(Pos2::ZERO, Vec2::splat(170.0)), None, false));
+        assert!(!output.shapes.iter().any(|shape| matches!(shape.shape, egui::Shape::Mesh(_))));
+        assert_eq!(output.shapes.iter().filter(|shape| matches!(shape.shape, egui::Shape::Rect(_))).count(), 2);
+        output.textures_delta.clear();
+    }
+
+    #[test]
+    fn policy_gift_cards_tile_opens_external_link_with_source() {
+        for (source, expected) in [("", format!("https://www.roblox.com/giftcards?ref={}-more-page", std::env::consts::OS)),
+            ("partner&campaign", "https://www.roblox.com/giftcards?ref=partner%26campaign-more-page".into())] {
+            let ctx = egui::Context::default();
+            let mut app = offline_app(&ctx);
+            let policy = serde_json::json!({
+                "MorePageContent": {"Navigation": ["GiftCards"], "Action": []},
+                "GiftCardSourceRefOverride": source,
+            });
+            app.more.use_policy_json(&policy.to_string());
+            app.go(Page::More);
+            let output = frame(&mut app, &ctx, 1440.0);
+            let position = output.shapes.iter().find_map(|shape| match &shape.shape {
+                egui::Shape::Text(text) if text.galley.text() == "Gift Cards" => Some(text.pos + text.galley.size() * 0.5),
+                _ => None,
+            }).unwrap();
+            let pointer = |pressed| vec![egui::Event::PointerMoved(position), egui::Event::PointerButton {
+                pos: position, button: egui::PointerButton::Primary, pressed, modifiers: egui::Modifiers::NONE,
+            }];
+            input_frame(&mut app, &ctx, pointer(true));
+            let output = input_frame(&mut app, &ctx, pointer(false));
+            assert!(output.platform_output.commands.contains(&egui::OutputCommand::OpenUrl(egui::OpenUrl::new_tab(expected.clone()))));
+            let output = input_frame(&mut app, &ctx, vec![egui::Event::Key {
+                key: egui::Key::Enter, physical_key: None, pressed: true, repeat: false, modifiers: egui::Modifiers::NONE,
+            }]);
+            assert!(output.platform_output.commands.contains(&egui::OutputCommand::OpenUrl(egui::OpenUrl::new_tab(expected.clone()))));
+            assert_eq!(app.page, Page::More);
+        }
+    }
+
+    #[test]
+    fn terms_tile_opens_policy_link_or_default_with_pointer_and_keyboard() {
+        for (policy, expected) in [
+            (r#"{}"#, "https://www.roblox.com/info/terms"),
+            (r#"{"TermsOfUseLink":""}"#, "https://www.roblox.com/info/terms"),
+            (r#"{"TermsOfUseLink":"file:///tmp/terms"}"#, "https://www.roblox.com/info/terms"),
+            (r#"{"TermsOfUseLink":"https://example.com/legal/terms"}"#, "https://example.com/legal/terms"),
+        ] {
+            let ctx = egui::Context::default();
+            let mut app = offline_app(&ctx);
+            app.more.use_policy_json(policy);
+            app.go(Page::More);
+            let output = frame(&mut app, &ctx, 1440.0);
+            let position = output.shapes.iter().find_map(|shape| match &shape.shape {
+                egui::Shape::Text(text) if text.galley.text() == "Terms" => Some(text.pos + text.galley.size() * 0.5),
+                _ => None,
+            }).unwrap();
+            let pointer = |pressed| vec![egui::Event::PointerMoved(position), egui::Event::PointerButton {
+                pos: position, button: egui::PointerButton::Primary, pressed, modifiers: egui::Modifiers::NONE,
+            }];
+            input_frame(&mut app, &ctx, pointer(true));
+            let output = input_frame(&mut app, &ctx, pointer(false));
+            assert!(output.platform_output.commands.contains(&egui::OutputCommand::OpenUrl(egui::OpenUrl::new_tab(expected))));
+            let output = input_frame(&mut app, &ctx, vec![egui::Event::Key {
+                key: egui::Key::Enter, physical_key: None, pressed: true, repeat: false, modifiers: egui::Modifiers::NONE,
+            }]);
+            assert!(output.platform_output.commands.contains(&egui::OutputCommand::OpenUrl(egui::OpenUrl::new_tab(expected))));
+            assert_eq!(app.page, Page::More);
+        }
     }
 
     #[test]
@@ -765,6 +992,26 @@ mod tests {
         click_text(&mut app, &ctx, "Marketplace");
         assert_eq!(app.page, Page::More);
         assert!(app.dialog.is_none());
+        let output = frame(&mut app, &ctx, 1440.0);
+        let position = output.shapes.iter().find_map(|shape| match &shape.shape {
+            egui::Shape::Text(text) if text.galley.text() == "Create" => Some(text.pos + text.galley.size() * 0.5),
+            _ => None,
+        }).unwrap();
+        let event = |pressed| vec![egui::Event::PointerMoved(position), egui::Event::PointerButton {
+            pos: position, button: egui::PointerButton::Primary, pressed, modifiers: egui::Modifiers::NONE,
+        }];
+        input_frame(&mut app, &ctx, event(true));
+        let output = input_frame(&mut app, &ctx, event(false));
+        let target = format!("https://create.roblox.com/?utm_content=more_page&utm_source=UAP&utm_app_version={}&utm_app_id=unknown&utm_btid=0", env!("CARGO_PKG_VERSION"));
+        assert!(output.platform_output.commands.contains(&egui::OutputCommand::OpenUrl(egui::OpenUrl::new_tab(target.clone()))));
+        let output = input_frame(&mut app, &ctx, vec![egui::Event::Key {
+            key: egui::Key::Enter, physical_key: None, pressed: true, repeat: false, modifiers: egui::Modifiers::NONE,
+        }]);
+        assert!(output.platform_output.commands.contains(&egui::OutputCommand::OpenUrl(egui::OpenUrl::new_tab(target))));
+        input_frame(&mut app, &ctx, vec![egui::Event::Key {
+            key: egui::Key::Enter, physical_key: None, pressed: false, repeat: false, modifiers: egui::Modifiers::NONE,
+        }]);
+        assert_eq!(app.page, Page::More);
         click_text(&mut app, &ctx, "Connections");
         assert_eq!(app.page, Page::Connections);
         click_text(&mut app, &ctx, "More");
@@ -773,6 +1020,100 @@ mod tests {
         assert!(app.dialog.is_none());
     }
 
+    #[test]
+    fn help_and_safety_uses_original_legacy_rows_and_help_url() {
+        for (width, left) in [(1440.0, 240.0), (800.0, 124.0)] {
+            let ctx = egui::Context::default();
+            let mut app = offline_app(&ctx);
+            app.more.use_reference_policy();
+            app.go(Page::More);
+            frame(&mut app, &ctx, 1440.0);
+            click_text(&mut app, &ctx, "Help & Safety");
+            assert_eq!(app.page, Page::SafetySupport);
+            let output = frame(&mut app, &ctx, width);
+            for (index, label) in ["Help", "Report and Appeals"].into_iter().enumerate() {
+                let text = output.shapes.iter().find_map(|shape| match &shape.shape {
+                    egui::Shape::Text(text) if text.galley.text() == label => Some(text),
+                    _ => None,
+                }).unwrap();
+                assert!((text.pos.x - left - 20.0).abs() < 0.1);
+                assert!((text.pos.y + text.galley.size().y / 2.0 - (128.5 + index as f32 * 50.0 + match index == 1 { true => 0.5, false => 0.0 })).abs() < 0.1);
+            }
+            assert!(!texts(&output).contains("Search experiences"));
+            let output = frame(&mut app, &ctx, 1440.0);
+            let position = output.shapes.iter().find_map(|shape| match &shape.shape {
+                egui::Shape::Text(text) if text.galley.text() == "Help" => Some(text.pos + text.galley.size() / 2.0),
+                _ => None,
+            }).unwrap();
+            for pressed in [true, false] {
+                let output = input_frame(&mut app, &ctx, vec![egui::Event::PointerMoved(position), egui::Event::PointerButton {
+                    pos: position, button: egui::PointerButton::Primary, pressed, modifiers: egui::Modifiers::NONE,
+                }]);
+                if !pressed {
+                    assert!(output.platform_output.commands.contains(&egui::OutputCommand::OpenUrl(egui::OpenUrl::new_tab("https://www.roblox.com/help"))));
+                }
+            }
+            let output = input_frame(&mut app, &ctx, vec![egui::Event::Key {
+                key: egui::Key::Enter, physical_key: None, pressed: true, repeat: false, modifiers: egui::Modifiers::NONE,
+            }]);
+            assert!(output.platform_output.commands.contains(&egui::OutputCommand::OpenUrl(egui::OpenUrl::new_tab("https://www.roblox.com/help"))));
+            input_frame(&mut app, &ctx, vec![egui::Event::Key {
+                key: egui::Key::Enter, physical_key: None, pressed: false, repeat: false, modifiers: egui::Modifiers::NONE,
+            }]);
+            click_text(&mut app, &ctx, "Report and Appeals");
+            assert_eq!(app.page, Page::SafetySupport);
+            input_frame(&mut app, &ctx, vec![egui::Event::Key {
+                key: egui::Key::Escape, physical_key: None, pressed: true, repeat: false, modifiers: egui::Modifiers::NONE,
+            }]);
+            assert_eq!(app.page, Page::More);
+        }
+    }
+
+    #[test]
+    fn logout_confirmation_cancel_and_escape_do_not_sign_out() {
+        let ctx = egui::Context::default();
+        use std::io::{BufRead, BufReader, Write};
+        use std::net::TcpListener;
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}/account", listener.local_addr().unwrap());
+        let server = std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut reader = BufReader::new(&stream);
+            loop {
+                let mut line = String::new();
+                reader.read_line(&mut line).unwrap();
+                if line == "\r\n" { break; }
+            }
+            let body = r#"{"id":7,"name":"test","displayName":"Test"}"#;
+            write!(stream, "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len()).unwrap();
+        });
+        let session = account::RobloxSession::validate_at("local-test-session", &url).unwrap();
+        server.join().unwrap();
+        let mut app = offline_app(&ctx);
+        app.go(Page::More);
+        app.account.session = Some(session.clone());
+        app.account.status = "Still signed in".into();
+        frame(&mut app, &ctx, 1440.0);
+        click_text(&mut app, &ctx, "Log Out");
+        assert_eq!(app.dialog, Some(Dialog::LogOut));
+        assert!(std::sync::Arc::ptr_eq(app.account.session.as_ref().unwrap(), &session));
+        frame(&mut app, &ctx, 1440.0);
+        let output = frame(&mut app, &ctx, 1440.0);
+        assert!(texts(&output).contains("Are you sure you want to log out?"));
+        click_text(&mut app, &ctx, "Cancel");
+        assert!(app.dialog.is_none());
+        assert_eq!(app.account.status, "Still signed in");
+        assert!(std::sync::Arc::ptr_eq(app.account.session.as_ref().unwrap(), &session));
+        assert_eq!(app.page, Page::More);
+        app.dialog = Some(Dialog::LogOut);
+        input_frame(&mut app, &ctx, vec![egui::Event::Key {
+            key: egui::Key::Escape, physical_key: None, pressed: true, repeat: false, modifiers: egui::Modifiers::NONE,
+        }]);
+        assert!(app.dialog.is_none());
+        assert_eq!(app.account.status, "Still signed in");
+        assert!(std::sync::Arc::ptr_eq(app.account.session.as_ref().unwrap(), &session));
+        assert_eq!(app.page, Page::More);
+    }
     #[test]
     fn settings_root_uses_original_list_and_device_preferences_changes_real_motion_state() {
         for page in [Page::Settings, Page::About] {
@@ -1028,6 +1369,64 @@ mod tests {
             }
             assert!(!app.home.loading);
         }
+    }
+
+    #[test]
+    fn online_search_keeps_the_draft_separate_until_enter_confirms_it() {
+        let ctx = egui::Context::default();
+        let mut app = offline_app(&ctx);
+        app.options.offline = false;
+        let top_bar = |app: &mut ClientApp, events| {
+            let mut output = ctx.run_ui(egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(1440.0, 1000.0))),
+                events, ..Default::default()
+            }, |ui| app.top_bar(ui));
+            output.textures_delta.clear();
+        };
+        top_bar(&mut app, Vec::new());
+        top_bar(&mut app, vec![egui::Event::Key {
+            key: egui::Key::K, physical_key: None, pressed: true, repeat: false, modifiers: egui::Modifiers::CTRL,
+        }]);
+        top_bar(&mut app, vec![egui::Event::Text("blox fruits".into())]);
+        assert_eq!(app.search, "blox fruits");
+        assert!(app.search_requested.is_empty());
+        assert!(std::ptr::eq(app.feed(), &app.home));
+        top_bar(&mut app, vec![egui::Event::Key {
+            key: egui::Key::Enter, physical_key: None, pressed: true, repeat: false, modifiers: egui::Modifiers::NONE,
+        }]);
+        assert_eq!(app.search_requested, "blox fruits");
+        assert_eq!(app.page, Page::All);
+        assert!(std::ptr::eq(app.feed(), &app.search_feed));
+        app.search = "an unsubmitted edit".into();
+        assert_eq!(app.search_query(), "blox fruits");
+        app.search_dispatched.clone_from(&app.search_requested);
+        input_frame(&mut app, &ctx, vec![egui::Event::Key {
+            key: egui::Key::Escape, physical_key: None, pressed: true, repeat: false, modifiers: egui::Modifiers::NONE,
+        }]);
+        assert_eq!(app.search, "blox fruits");
+        assert_eq!(app.search_requested, "blox fruits");
+        app.go(Page::Home);
+        assert!(app.search_query().is_empty());
+    }
+
+    #[test]
+    fn global_search_uses_server_order_instead_of_filtering_loaded_collections() {
+        let ctx = egui::Context::default();
+        let mut app = offline_app(&ctx);
+        app.options.offline = false;
+        app.search = "blox fruits".into();
+        app.search_requested = app.search.clone();
+        app.search_dispatched = app.search.clone();
+        app.collection = Some("old-collection".into());
+        app.search_feed.games = vec![catalog::test_experiences()[3].clone(), catalog::test_experiences()[1].clone()];
+        let output = frame(&mut app, &ctx, 1440.0);
+        let text = texts(&output);
+        assert!(text.find("RIVALS").unwrap() < text.find("Blox Fruits").unwrap());
+        assert!(!text.contains("This collection is no longer available"));
+        assert!(!text.lines().any(|line| line == "All"));
+        click_text(&mut app, &ctx, "RIVALS");
+        assert_eq!(app.page, Page::Experience);
+        assert_eq!(app.details.game.as_ref().unwrap().universe_id, 6035872082);
     }
 
     #[test]

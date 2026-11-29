@@ -8,11 +8,12 @@ All local commands below run from **`rustudio/`** (`cd rustudio` from the reposi
 | Artifact | Contents |
 | --- | --- |
 | `rsblox-windows-x64` | `rsblox.exe`, SHA-256 checksum, README and license notices |
+| `rsblox-windows-ui` | Native Windows Home desktop/narrow and signed-out Avatar PNGs, process logs and capture checksums |
 | `rsblox-android-arm64` | `rsblox-android-arm64.apk`, SHA-256 checksum, README and license notices |
 
 Download them from **Actions → Build Windows EXE and Android APK → a completed run → Artifacts**. No repository secrets are needed. The Android APK is debug-signed for sideloading, not a Play Store release. Its Rust code uses the release profile. A fresh CI runner generates a different debug signing key; Android cannot update an existing installation signed by another key. Uninstalling it removes its local data and saved login.
 
-Both jobs use `Cargo.lock`. Windows runs the default tests and Clippy before compiling. Android runs target-specific Clippy, compiles the Rust shared library, assembles the actual application with Gradle, runs Android Lint, verifies its APK signature and 16 KB ZIP alignment, and computes a checksum. A failed build, lint or signature check prevents artifact upload.
+Both jobs use `Cargo.lock`. Windows runs the default tests and Clippy before compiling, then launches the actual release EXE for three native GPU screenshots using `tools/check_windows_ui.ps1`. Each capture must exit successfully and write a PNG; timeouts, nonzero exits or missing/invalid images fail the job. UI evidence is uploaded even if a capture fails, so available logs can be inspected. These checks cover native startup/rendering for the captured routes, not original-client pixel parity, authenticated states or every interaction. Android runs target-specific Clippy, compiles the Rust shared library, assembles the actual application with Gradle, runs Android Lint, verifies its APK signature and 16 KB ZIP alignment, and computes a checksum. A failed build, lint or signature check prevents artifact upload.
 
 The app in `rustudio/` depends on the unchanged `upstream/` Git submodule for `rustudio-account` and the MIT Tabler font. Clone with `--recurse-submodules`, or run `git submodule update --init --recursive` from the repository root. The submodule is pinned to **`93fecde4f9de04f1aaf16ea1a50c43e6813c8285`**. The workflows do not download the Roblox Windows ZIP or package proprietary Roblox fonts.
 

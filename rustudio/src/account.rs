@@ -82,7 +82,7 @@ impl RobloxSession {
         Self::validate_at(raw, IDENTITY)
     }
 
-    fn validate_at(raw: &str, url: &str) -> Result<Arc<Self>> {
+    pub(crate) fn validate_at(raw: &str, url: &str) -> Result<Arc<Self>> {
         let session = Self {
             profile: Profile { id: 0, name: String::new(), display_name: String::new() },
             cookie: Mutex::new(normalize_cookie(raw)?),

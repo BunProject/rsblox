@@ -90,6 +90,112 @@ class OriginalBytecodeTests(unittest.TestCase):
         self.assertEqual(data_table(protos[entry])["luaApps"]["LuaApp/icons/navigation/pushRight_small"],
                          {"name": "chevron-large-right", "variant": "Filled"})
 
+    def test_creator_more_tile_uses_external_creator_hub_and_tracking_defaults(self):
+        deferred, _ = parse(self.modules[22][2])
+        bundled, _ = parse(self.modules[21][2])
+        patterns, _ = parse(self.modules[4456][2])
+        self.assertIn("shouldOpenInExternalBrowser", deferred[2619].constants)
+        self.assertIn("more_page", str(deferred[2619].constants))
+        self.assertIn("creatorHub", bundled[50497].constants)
+        self.assertIn("utm_app_version", str(bundled[50495].constants))
+        self.assertIn("UAP", bundled[50495].constants)
+        self.assertIn("unknown", bundled[50495].constants)
+        self.assertIn("0", bundled[50495].constants)
+        self.assertIn("create:", patterns[10].constants)
+
+    def test_more_logout_routes_to_the_native_confirmation_notification(self):
+        deferred, _ = parse(self.modules[22][2])
+        bundled, _ = parse(self.modules[21][2])
+        self.assertIn("LogoutConfirmation", deferred[2619].constants)
+        self.assertIn("ACTION_LOG_OUT", bundled[64129].constants)
+        self.assertIn("notificationType", deferred[4715].constants)
+
+    def test_safety_support_legacy_list_and_help_route_follow_original(self):
+        deferred, _ = parse(self.modules[22][2])
+        patterns, _ = parse(self.modules[4456][2])
+        page = [describe(deferred[2618], instruction) for instruction in instructions(deferred[2618])]
+        legacy_help = page.index("R21 = R21['SafetySupport_Help']")
+        legacy_appeals = page.index("R22 = R22['SafetySupport_ReportAppeals']", legacy_help)
+        self.assertLess(legacy_help, legacy_appeals)
+        self.assertIn("EnableSafetyDashboard2", deferred[2607].constants)
+        self.assertIn("SafetySupportPageList", str(deferred[2661].constants))
+        self.assertIn("www:help", patterns[10].constants)
+
+    def test_original_game_tile_loading_and_failure_treatments(self):
+        bundled, _ = parse(self.modules[21][2])
+        loadable, _ = parse(self.modules[4175][2])
+        skeleton, _ = parse(self.modules[957][2])
+        migration, _ = parse(self.modules[191][2])
+        self.assertIn("useShimmerAnimationWhileLoading", bundled[21040].constants)
+        self.assertIn("showFailedStateWhenLoadingFailed", bundled[21040].constants)
+        self.assertIn("PlaceHolder", loadable[2].constants)
+        self.assertIn("icons/status/imageunavailable", loadable[3].constants)
+        self.assertIn("reducedMotion", skeleton[2].constants)
+        self.assertIn(15.0, skeleton[2].constants)
+        self.assertIn(2.0, skeleton[1].constants)
+        pulse, _ = parse(self.modules[1360][2])
+        self.assertIn("sin", pulse[0].constants)
+        dark, _ = parse(self.modules[4242][2])
+        self.assertIn("PlaceHolder", dark[0].constants)
+        self.assertIn("Flint", dark[0].constants)
+        self.assertIn("Graphite", dark[0].constants)
+        images, _ = parse(self.modules[1401][2])
+        image_instructions = [describe(images[0], instruction) for instruction in instructions(images[0])]
+        image_end = image_instructions.index("R0['icons/status/imageunavailable'] = R1")
+        self.assertEqual(image_instructions[image_end - 5:image_end], ["R2 = Vector2.new", "R3 = 48", "R4 = 48", "R2(R3, R4); returns=1", "R1['ImageRectSize'] = R2"])
+        self.assertEqual(data_table(migration[0])["uiblox"]["icons/status/imageunavailable"], {"name": "image", "variant": "Filled"})
+
+    def test_global_search_request_and_game_schema_follow_original(self):
+        deferred, _ = parse(self.modules[22][2])
+        bundled, _ = parse(self.modules[21][2])
+        self.assertIn("doConfirmSearch", bundled[49368].constants)
+        self.assertIn("Return", bundled[49368].constants)
+        self.assertIn("initialSearchText", bundled[49364].constants)
+        self.assertIn("confirmSearch", bundled[49364].constants)
+        self.assertIn("initialSearchText", bundled[49365].constants)
+        self.assertIn("ReleaseFocus", bundled[49365].constants)
+        self.assertIn("%ssearch-api/omni-search?%s", bundled[33784].constants)
+        for field in ("searchQuery", "sessionId", "globalSessionId", "verticalType"):
+            self.assertIn(field, deferred[15784].constants)
+        self.assertIn("blended", deferred[15790].constants)
+        for field in ("searchResults", "contentGroupType", "contents"):
+            self.assertIn(field, deferred[15782].constants)
+        for field in ("universeId", "rootPlaceId", "name", "creatorName"):
+            self.assertIn(field, bundled[33364].constants)
+
+    def test_gift_cards_external_action_and_source_override(self):
+        deferred, _ = parse(self.modules[22][2])
+        bundled, _ = parse(self.modules[21][2])
+        patterns, _ = parse(self.modules[4456][2])
+        icons, _ = parse(self.modules[191][2])
+        self.assertIn("GiftCards", deferred[2619].constants)
+        self.assertIn("GiftCardSourceParam", deferred[2619].constants)
+        self.assertIn("more-page", deferred[2619].constants)
+        self.assertIn("shouldOpenInExternalBrowser", deferred[2619].constants)
+        self.assertIn("GiftCardSourceRefOverride", bundled[6165].constants)
+        self.assertIn("www:giftcards?ref={source}", patterns[1].constants)
+        self.assertIn("www:shopgiftcards?ref={source}", patterns[1].constants)
+        migration = data_table(icons[0])
+        self.assertEqual(migration["uiblox"]["icons/menu/giftcard_large"], {"name": "gift-card", "variant": "Regular"})
+
+    def test_terms_url_uses_policy_override_and_external_browser(self):
+        deferred, _ = parse(self.modules[22][2])
+        patterns, _ = parse(self.modules[4456][2])
+        self.assertIn("getTermsOfUseLink", deferred[2615].constants)
+        self.assertIn("About_Terms", deferred[2615].constants)
+        self.assertIn("www:info/terms", patterns[8].constants)
+        self.assertIn("EnableGUACControlTOSPPLinks", deferred[2605].constants)
+        self.assertIn("shouldOpenInExternalBrowser", deferred[2619].constants)
+
+    def test_more_row_reserves_right_icon_width_and_truncates_split_words(self):
+        deferred, _ = parse(self.modules[22][2])
+        row = deferred[2635]
+        self.assertIn("MORE_PAGE_ROW_PADDING_LEFT", row.constants)
+        self.assertIn("MORE_PAGE_ROW_PADDING_RIGHT", row.constants)
+        self.assertIn("SplitWord", row.constants)
+        instructions_text = [describe(row, instruction) for instruction in instructions(row)]
+        self.assertIn("R16 = 14", instructions_text)
+
     def test_settings_and_reduce_motion_follow_original_flags_fonts_toggle_and_localized_text(self):
         deferred, _ = parse(self.modules[22][2])
         bundled, _ = parse(self.modules[21][2])

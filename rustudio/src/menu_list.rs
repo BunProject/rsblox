@@ -21,8 +21,9 @@ pub(crate) fn show(ui: &mut egui::Ui, id: &str, rows: &[(&str, bool)]) -> Option
                 if response.has_focus() {
                     ui.painter().rect_stroke(button.shrink(1.0), 0, Stroke::new(1.0, style::CONTENT), egui::StrokeKind::Inside);
                 }
-                let mut job = egui::text::LayoutJob::simple((*label).into(), FontId::new(20.0, egui::FontFamily::Name("bold".into())), style::CONTENT, width - 30.0);
+                let mut job = egui::text::LayoutJob::simple((*label).into(), FontId::new(20.0, egui::FontFamily::Name("bold".into())), style::CONTENT, (width - 44.0).max(0.0));
                 job.wrap.max_rows = 1;
+                job.wrap.break_anywhere = true;
                 let galley = ui.fonts_mut(|fonts| fonts.layout_job(job));
                 ui.painter().galley(Pos2::new(button.left() + 20.0, button.center().y - galley.size().y / 2.0), galley, style::CONTENT);
                 style::icon_variant(ui.painter(), Rect::from_center_size(button.right_center() - Vec2::new(17.0, 0.0), Vec2::splat(14.0)), "right", style::CONTENT, true);
@@ -40,4 +41,33 @@ pub(crate) fn show(ui: &mut egui::Ui, id: &str, rows: &[(&str, bool)]) -> Option
     });
     ui.add_space(40.0);
     chosen
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn long_rows_truncate_before_the_right_image() {
+        let ctx = egui::Context::default();
+        crate::style::install(&ctx);
+        let mut output = ctx.run_ui(egui::RawInput {
+            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(250.0, 200.0))),
+            ..Default::default()
+        }, |ui| {
+            ui.set_max_width(250.0);
+            show(ui, "long-row", &[("A very long translated settings label", true)]);
+        });
+        output.textures_delta.clear();
+        let text = output.shapes.iter().find_map(|shape| match &shape.shape {
+            egui::Shape::Text(text) if text.galley.text() == "A very long translated settings label" => Some(text),
+            _ => None,
+        }).unwrap();
+        assert!(text.galley.elided);
+        assert!(text.galley.job.wrap.break_anywhere);
+        assert_eq!(text.galley.rows.len(), 1);
+        assert!(text.galley.size().x <= text.galley.job.wrap.max_width);
+        let button_width = 250.0 - 120.0;
+        assert_eq!(text.galley.job.wrap.max_width, button_width - 20.0 - 10.0 - 14.0);
+    }
 }

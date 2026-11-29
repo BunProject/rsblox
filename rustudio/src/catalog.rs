@@ -8,6 +8,7 @@ use crate::{assets, diagnostics};
 
 const HOME: &str = "https://apis.roblox.com/discovery-api/omni-recommendation";
 const CHARTS: &str = "https://apis.roblox.com/charts-api/v1/get-sorts";
+const SEARCH: &str = "https://apis.roblox.com/search-api/omni-search";
 
 #[derive(Clone, Debug)]
 pub struct Experience {
@@ -47,6 +48,7 @@ enum Event {
     Page(Result<Page>, bool),
     Games(Vec<Game>),
     Image(u64, egui::ColorImage),
+    ImageUnavailable(u64),
     ImagesDone(usize),
     Failed(String),
 }
@@ -65,6 +67,7 @@ pub(crate) struct Feed {
     requested: bool,
     offline: bool,
     image_requests: HashSet<u64>,
+    image_unavailable: HashSet<u64>,
     image_queue: Vec<u64>,
     tx: mpsc::Sender<(u64, Event)>,
     rx: mpsc::Receiver<(u64, Event)>,
@@ -77,8 +80,55 @@ impl Feed {
             games: Vec::new(), collections: Vec::new(), textures: HashMap::new(),
             loading: false, errors: Vec::new(), pending_images: 0, next: None,
             session: None, session_id: uuid::Uuid::new_v4().to_string(), generation: 0,
-            requested: false, offline, image_requests: HashSet::new(), image_queue: Vec::new(), tx, rx,
+            requested: false, offline, image_requests: HashSet::new(), image_unavailable: HashSet::new(), image_queue: Vec::new(), tx, rx,
         }
+    }
+    pub fn set_search_session(&mut self, session: Option<Arc<RobloxSession>>) -> bool {
+        let same = match (&self.session, &session) {
+            (None, None) => true,
+            (Some(current), Some(next)) => Arc::ptr_eq(current, next),
+            _ => false,
+        };
+        if same { return false; }
+        self.session = session;
+        true
+    }
+    pub fn prepare_search(&mut self) {
+        self.generation += 1;
+        self.games.clear();
+        self.collections.clear();
+        self.textures.clear();
+        self.image_requests.clear();
+        self.image_unavailable.clear();
+        self.image_queue.clear();
+        self.pending_images = 0;
+        self.errors.clear();
+        self.next = None;
+        self.loading = true;
+    }
+
+    pub fn search(&mut self, ctx: &egui::Context, query: &str, session: Option<Arc<RobloxSession>>) {
+        self.loading = true;
+        self.errors.clear();
+        let mut url = url::Url::parse(SEARCH).unwrap();
+        let session_id = uuid::Uuid::new_v4().to_string();
+        url.query_pairs_mut().append_pair("searchQuery", query).append_pair("sessionId", &session_id)
+            .append_pair("globalSessionId", &session_id).append_pair("verticalType", "blended");
+        let (tx, ctx, generation) = (self.tx.clone(), ctx.clone(), self.generation);
+        std::thread::spawn(move || {
+            let result = match session {
+                Some(session) => session.get::<SearchResponse>(url.as_str()),
+                None => public_json::<SearchResponse>(url.as_str()),
+            }.map(|response| Page {
+                games: response.search_results.into_iter().flat_map(|group| match group {
+                    SearchGroup::Game { contents } => contents,
+                    SearchGroup::Other => Vec::new(),
+                }).map(Experience::from).collect(),
+                collections: Vec::new(), next: None,
+            });
+            let _ = tx.send((generation, Event::Page(result, false)));
+            ctx.request_repaint();
+        });
     }
     pub fn sync_session(&mut self, ctx: &egui::Context, session: Option<Arc<RobloxSession>>) {
         if self.offline { return }
@@ -88,7 +138,7 @@ impl Feed {
         self.session = session;
         self.generation += 1;
         self.games.clear(); self.collections.clear(); self.textures.clear();
-        self.image_requests.clear(); self.image_queue.clear(); self.pending_images = 0;
+        self.image_requests.clear(); self.image_unavailable.clear(); self.image_queue.clear(); self.pending_images = 0;
         self.loading = false; self.next = None;
         self.refresh(ctx);
     }
@@ -99,7 +149,7 @@ impl Feed {
         if self.offline || self.loading { return }
         self.generation += 1;
         self.session_id = uuid::Uuid::new_v4().to_string();
-        self.image_requests.clear(); self.image_queue.clear(); self.pending_images = 0;
+        self.image_requests.clear(); self.image_unavailable.clear(); self.image_queue.clear(); self.pending_images = 0;
         self.request(ctx, false);
     }
     pub fn more(&mut self, ctx: &egui::Context) {
@@ -154,11 +204,13 @@ impl Feed {
                     }
                 }
                 Event::Image(id, image) => { self.textures.insert(id, ctx.load_texture(format!("experience-{id}"), image, egui::TextureOptions::LINEAR)); }
+                Event::ImageUnavailable(id) => { self.image_unavailable.insert(id); }
                 Event::ImagesDone(count) => self.pending_images -= count,
                 Event::Failed(error) => self.errors.push(error),
             }
         }
     }
+    pub fn image_unavailable(&self, id: u64) -> bool { self.offline || self.image_unavailable.contains(&id) }
     pub fn want_image(&mut self, id: u64) {
         if self.offline || self.loading || !self.image_requests.insert(id) { return }
         self.image_queue.push(id);
@@ -174,17 +226,45 @@ impl Feed {
                 let ids = chunk.iter().map(u64::to_string).collect::<Vec<_>>().join(",");
                 let metadata: Result<Envelope<Game>> = public_json(&format!("https://games.roblox.com/v1/games?universeIds={ids}"));
                 match metadata { Ok(data) => send(Event::Games(data.data)), Err(error) => send(Event::Failed(error)) }
-                let images: Result<Envelope<Thumbnail>> = public_json(&format!("https://thumbnails.roblox.com/v1/games/icons?universeIds={ids}&returnPolicy=PlaceHolder&size=420x420&format=Png&isCircular=false"));
-                match images {
-                    Ok(images) => for image in images.data {
-                        if image.state != "Completed" { continue }
-                        let Some(url) = image.image_url else { continue };
-                        match assets::image(&url) {
-                            Ok(data) => send(Event::Image(image.target_id, data)),
-                            Err(error) => send(Event::Failed(error)),
+                let started = std::time::Instant::now();
+                let mut requested = chunk.to_vec();
+                while !requested.is_empty() {
+                    let ids = requested.iter().map(u64::to_string).collect::<Vec<_>>().join(",");
+                    let images: Result<Envelope<Thumbnail>> = public_json(&format!("https://thumbnails.roblox.com/v1/games/icons?universeIds={ids}&returnPolicy=PlaceHolder&size=420x420&format=Png&isCircular=false"));
+                    let images = match images {
+                        Ok(images) => images.data,
+                        Err(error) => {
+                            send(Event::Failed(error));
+                            for id in requested { send(Event::ImageUnavailable(id)); }
+                            break;
                         }
-                    },
-                    Err(error) => send(Event::Failed(error)),
+                    };
+                    for id in &requested {
+                        if !images.iter().any(|image| image.target_id == *id) { send(Event::ImageUnavailable(*id)); }
+                    }
+                    requested = images.iter().filter(|image| image.state == "Pending").map(|image| image.target_id).collect();
+                    for batch in images.chunks(8) {
+                        std::thread::scope(|scope| {
+                            for image in batch {
+                                if image.state == "Pending" { continue; }
+                                if image.state != "Completed" {
+                                    send(Event::ImageUnavailable(image.target_id));
+                                    continue;
+                                }
+                                let Some(url) = &image.image_url else { send(Event::ImageUnavailable(image.target_id)); continue; };
+                                let send = &send;
+                                scope.spawn(move || match assets::image(url) {
+                                    Ok(data) => send(Event::Image(image.target_id, data)),
+                                    Err(error) => { send(Event::Failed(error)); send(Event::ImageUnavailable(image.target_id)); },
+                                });
+                            }
+                        });
+                    }
+                    if started.elapsed() >= std::time::Duration::from_secs(30) {
+                        for id in requested { send(Event::ImageUnavailable(id)); }
+                        break;
+                    }
+                    if !requested.is_empty() { std::thread::sleep(std::time::Duration::from_secs(1)); }
                 }
             }
             send(Event::ImagesDone(ids.len()));
@@ -227,6 +307,38 @@ impl From<DiscoveryGame> for Experience {
         Self { universe_id: game.universe_id, place_id: game.root_place_id, name: game.name,
             creator: String::new(), description: String::new(), playing: game.player_count, rating,
             genre: game.genre_l1.unwrap_or_default() }
+    }
+}
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct SearchResponse { search_results: Vec<SearchGroup> }
+#[derive(Deserialize)]
+#[serde(tag = "contentGroupType")]
+enum SearchGroup {
+    Game { contents: Vec<SearchGame> },
+    #[serde(other)]
+    Other,
+}
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct SearchGame {
+    #[serde(deserialize_with = "numeric_id")]
+    universe_id: u64,
+    #[serde(deserialize_with = "numeric_id")]
+    root_place_id: u64,
+    name: String,
+    #[serde(default)] creator_name: String,
+    #[serde(default)] description: String,
+    player_count: Option<u64>,
+    total_up_votes: Option<u64>,
+    total_down_votes: Option<u64>,
+}
+impl From<SearchGame> for Experience {
+    fn from(game: SearchGame) -> Self {
+        let rating = game.total_up_votes.zip(game.total_down_votes).and_then(|(up, down)|
+            (up + down > 0).then(|| up * 100 / (up + down)));
+        Self { universe_id: game.universe_id, place_id: game.root_place_id, name: game.name,
+            creator: game.creator_name, description: game.description, playing: game.player_count, rating, genre: String::new() }
     }
 }
 #[derive(Deserialize)]
@@ -334,6 +446,81 @@ pub(crate) fn test_experiences() -> Vec<Experience> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn global_search_decodes_game_groups_and_ignores_other_content() {
+        let response: SearchResponse = diagnostics::decode(json!({"searchResults": [
+            {"contentGroupType": "User", "contents": [{"id": 4, "name": "Player"}]},
+            {"contentGroupType": "Game", "contents": [
+                {"universeId": "42", "rootPlaceId": 99, "name": "A result", "creatorName": "Creator", "playerCount": 100, "totalUpVotes": 9, "totalDownVotes": 1}
+            ]}
+        ]}), SEARCH).unwrap();
+        let games = response.search_results.into_iter().flat_map(|group| match group {
+            SearchGroup::Game { contents } => contents,
+            SearchGroup::Other => Vec::new(),
+        }).map(Experience::from).collect::<Vec<_>>();
+        assert_eq!(games.len(), 1);
+        assert_eq!((games[0].universe_id, games[0].place_id, games[0].name.as_str(), games[0].creator.as_str(), games[0].rating),
+            (42, 99, "A result", "Creator", Some(90)));
+    }
+
+    #[test]
+    fn search_discards_previous_query_results() {
+        let ctx = egui::Context::default();
+        let mut feed = Feed::new(false);
+        feed.prepare_search();
+        let previous = feed.generation;
+        feed.prepare_search();
+        feed.tx.send((previous, Event::Page(Ok(Page { games: test_experiences(), collections: Vec::new(), next: None }), false))).unwrap();
+        feed.poll(&ctx);
+        assert!(feed.games.is_empty());
+        assert!(feed.loading);
+    }
+
+    #[test]
+    fn failed_images_are_tracked_per_query_and_stale_failures_are_ignored() {
+        let ctx = egui::Context::default();
+        let mut feed = Feed::new(false);
+        feed.prepare_search();
+        let previous = feed.generation;
+        feed.prepare_search();
+        feed.tx.send((previous, Event::ImageUnavailable(42))).unwrap();
+        feed.poll(&ctx);
+        assert!(!feed.image_unavailable(42));
+        feed.tx.send((feed.generation, Event::ImageUnavailable(42))).unwrap();
+        feed.poll(&ctx);
+        assert!(feed.image_unavailable(42));
+        assert!(!feed.image_unavailable(43));
+        feed.prepare_search();
+        assert!(!feed.image_unavailable(42));
+    }
+
+    #[test]
+    #[ignore = "requires the public Roblox search service"]
+    fn live_global_search_returns_experiences() {
+        let ctx = egui::Context::default();
+        let mut feed = Feed::new(false);
+        feed.prepare_search();
+        feed.search(&ctx, "blox fruits", None);
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
+        while feed.loading && std::time::Instant::now() < deadline {
+            std::thread::sleep(std::time::Duration::from_millis(50));
+            feed.poll(&ctx);
+        }
+        assert!(!feed.loading, "search did not finish");
+        assert!(feed.errors.is_empty(), "{:?}", feed.errors);
+        assert!(feed.games.iter().any(|game| game.universe_id == 994732206 && game.place_id == 2753915549));
+        feed.want_image(994732206);
+        feed.fetch_images(&ctx);
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+        while feed.pending_images > 0 && std::time::Instant::now() < deadline {
+            std::thread::sleep(std::time::Duration::from_millis(50));
+            feed.poll(&ctx);
+        }
+        assert_eq!(feed.pending_images, 0, "image request did not finish");
+        assert!(feed.errors.is_empty(), "{:?}", feed.errors);
+        assert!(feed.textures.contains_key(&994732206), "completed search icon not loaded");
+    }
+
     #[test]
     fn discovery_preserves_server_collections_ids_and_missing_metrics() {
         let value = json!({"sorts":[{"topicId":2,"topic":"Continue","recommendationList":[{"contentType":"Game","contentId":"42"}]}],

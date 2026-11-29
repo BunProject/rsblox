@@ -8,7 +8,7 @@ const POLICY_URL: &str = "https://apis.roblox.com/guac-v2/v1/bundles/app-policy"
 
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq)]
 pub(crate) enum Item {
-    Catalog, Profile, Friends, Groups, Inventory, Messages, CreateGames, Blog, Learn,
+    Catalog, Profile, Friends, Groups, Inventory, Messages, CreateGames, Blog, Learn, GiftCards,
     Settings, About, SafetySupport,
     #[serde(alias = "Login Code")]
     LoginCode,
@@ -46,11 +46,19 @@ struct Policy {
     more_page_content: Option<Menu>,
     about_page_type: Option<AboutPageType>,
     settings_page_type: Option<crate::settings::PageType>,
+    #[serde(default, deserialize_with = "deserialize_terms_url")]
+    terms_of_use_link: Option<url::Url>,
+    gift_card_source_ref_override: Option<String>,
     enable_notification_preferences_page: Option<bool>,
     #[serde(rename = "renamePaymentsToSpendingTab")]
     rename_payments_to_spending_tab: Option<bool>,
     #[serde(rename = "renameFriendsToConnections")]
     rename_friends: Option<bool>,
+}
+
+fn deserialize_terms_url<'de, D: serde::Deserializer<'de>>(deserializer: D) -> std::result::Result<Option<url::Url>, D::Error> {
+    let link = Option::<String>::deserialize(deserializer)?;
+    Ok(link.and_then(|link| url::Url::parse(&link).ok()).filter(|link| link.scheme() == "https"))
 }
 
 // Deferred #16007 and UIBlox GridMetrics #4145, wide non-directional branch.
@@ -120,6 +128,22 @@ impl More {
         self.policy = Some(crate::diagnostics::json(include_bytes!("../tests/fixtures/app-policy-guest.json"), POLICY_URL).unwrap());
     }
 
+    #[cfg(test)]
+    pub fn use_policy_json(&mut self, policy: &str) {
+        self.policy = Some(serde_json::from_str(policy).unwrap());
+    }
+
+    pub fn terms_url(&self) -> &str {
+        self.policy.as_ref().and_then(|policy| policy.terms_of_use_link.as_ref())
+            .map(url::Url::as_str).unwrap_or("https://www.roblox.com/info/terms")
+    }
+
+    pub fn gift_cards_url(&self) -> url::Url {
+        let source = self.policy.as_ref().and_then(|policy| policy.gift_card_source_ref_override.as_deref())
+            .filter(|source| !source.is_empty()).unwrap_or(std::env::consts::OS);
+        url::Url::parse_with_params("https://www.roblox.com/giftcards", &[("ref", format!("{source}-more-page"))]).unwrap()
+    }
+
     pub fn about_available(&self) -> bool {
         matches!(self.policy.as_ref().and_then(|policy| policy.about_page_type.as_ref()), Some(AboutPageType::About))
     }
@@ -175,9 +199,13 @@ impl More {
                 // UIGridLayout centers the entire grid, including floor-rounding remainder.
                 ui.add_space((ui.available_width() - grid_width) / 2.0);
                 for item in row {
-                    let enabled = matches!(item, Item::Friends | Item::Terms) || (*item == Item::About && self.about_available()) || (*item == Item::Settings && self.settings_menu().is_some());
+                    let enabled = matches!(item, Item::Friends | Item::Terms | Item::CreateGames | Item::SafetySupport | Item::GiftCards) || (*item == Item::About && self.about_available()) || (*item == Item::Settings && self.settings_menu().is_some());
                     ui.add_enabled_ui(enabled, |ui| {
-                        if self.tile(ui, *item, rename, grid.cell).clicked() { chosen = Some(*item); }
+                        let response = self.tile(ui, *item, rename, grid.cell);
+                        if response.clicked() {
+                            response.request_focus();
+                            chosen = Some(*item);
+                        }
                     });
                 }
             });
@@ -210,6 +238,7 @@ impl More {
             Item::Messages => ("Messages", "messages"),
             Item::CreateGames => ("Create", "create"),
             Item::Blog => ("Newsroom", "news"),
+            Item::GiftCards => ("Gift Cards", "gift-card"),
             Item::Learn => ("Learn", "learn"),
             Item::Settings => ("Settings", "settings"),
             Item::About => ("About", "about"),
@@ -277,7 +306,7 @@ mod tests {
         more.tx.send((0, Err("outdated".into()))).unwrap();
         more.poll();
         assert!(more.error.is_none() && more.loading);
-        more.tx.send((1, Ok(Policy { more_page_content: None, about_page_type: None, settings_page_type: None, enable_notification_preferences_page: None, rename_payments_to_spending_tab: None, rename_friends: None }))).unwrap();
+        more.tx.send((1, Ok(Policy { more_page_content: None, about_page_type: None, settings_page_type: None, enable_notification_preferences_page: None, rename_payments_to_spending_tab: None, rename_friends: None, terms_of_use_link: None, gift_card_source_ref_override: None }))).unwrap();
         more.poll();
         assert!(more.policy.is_some() && !more.loading);
     }

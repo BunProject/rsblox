@@ -92,6 +92,8 @@ pub fn icon_variant(painter: &egui::Painter, rect: Rect, name: &str, color: Colo
         "shop" => ('\u{f1d8}', '\u{eaaf}'),
         "groups" => ('\u{f1fb}', '\u{ebf2}'),
         "inventory" => ('\u{f113}', '\u{ea77}'),
+        "image-unavailable" => ('\u{f175}', '\u{eb0a}'),
+        "gift-card" => ('\u{f15d}', '\u{f3aa}'),
         "messages" => ('\u{f1e1}', '\u{eae5}'),
         "create" => ('\u{f1e6}', '\u{eb0b}'),
         "news" => ('\u{f150}', '\u{eafd}'),

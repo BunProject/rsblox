@@ -47,6 +47,18 @@ jobs:
         run: cargo clippy --locked --all-targets -- -D warnings
       - name: Build EXE
         run: cargo build --locked --release --target x86_64-pc-windows-msvc --bin rsblox
+      - name: Capture native Windows UI
+        shell: pwsh
+        timeout-minutes: 4
+        run: ./tools/check_windows_ui.ps1
+      - name: Upload native Windows UI evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: rsblox-windows-ui
+          path: rustudio/target/windows-ui/
+          if-no-files-found: error
+          retention-days: 14
       - name: Package
         shell: pwsh
         run: |
