@@ -23,7 +23,7 @@ Home's Connections row and the **Connections** navigation page use the signed-in
 - **Connections:** actual friends, names/display names, headshots, presence, total count and cursor pagination.
 - **Requests:** incoming requests with Accept / Ignore actions and pagination.
 - **Find people:** explicit submitted search, relationship state, request / accept actions and pagination.
-- Browser profile links and confirmed removal of a connection.
+- In-client Profile navigation and confirmed removal of a connection.
 - Refresh of friends/requests/current submitted search, plus a 60-second presence refresh for loaded connections.
 
 All HTTP runs in workers. Session generations reject old-account pages, images, presence and mutation results; search revisions additionally reject superseded query results. Local logout revokes subsequent authenticated requests and clears account-specific state. Already transmitted mutations cannot be withdrawn.

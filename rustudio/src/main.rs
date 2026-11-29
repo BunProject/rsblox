@@ -2,7 +2,7 @@
 
 use std::path::PathBuf;
 
-use rsblox::{ClientApp, LaunchOptions};
+use rsblox::{ClientApp, LaunchOptions, SocialList};
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut options = LaunchOptions::default();
@@ -35,6 +35,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 if user == 0 { return Err("User ID must be positive".into()); }
                 options.profile = Some(user);
             }
+            "--profile-list" => options.profile_list = Some(match args.next().as_deref() {
+                Some("connections") => SocialList::Connections,
+                Some("followers") => SocialList::Followers,
+                Some("following") => SocialList::Following,
+                _ => return Err("Expected --profile-list connections, followers, or following".into()),
+            }),
             "--login" => options.login = true,
             "--screenshot" => {
                 persist_window = false;
@@ -50,7 +56,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 }
             }
             "--help" | "-h" => {
-                println!("rsblox — native Rust Roblox player client\n\nUsage: rsblox [--offline] [--avatar] [--avatar-user USER_ID] [--login] [--device-preferences] [--theme system|dark|light] [--profile USER_ID] [--experience UNIVERSE_ID] [--size WIDTHxHEIGHT] [--screenshot FILE.png]\n\n--avatar-user opens a read-only public avatar and does not restore a saved login.");
+                println!("rsblox — native Rust Roblox player client\n\nUsage: rsblox [--offline] [--avatar] [--avatar-user USER_ID] [--login] [--device-preferences] [--theme system|dark|light] [--profile USER_ID] [--profile-list connections|followers|following] [--experience UNIVERSE_ID] [--size WIDTHxHEIGHT] [--screenshot FILE.png]\n\n--avatar-user opens a read-only public avatar and does not restore a saved login.");
                 return Ok(());
             }
             "--version" | "-V" => {
@@ -59,6 +65,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             }
             _ => return Err(format!("Unknown option: {arg}. Use --help.").into()),
         }
+    }
+    if options.profile_list.is_some() && options.profile.is_none() {
+        return Err("--profile-list requires --profile USER_ID".into());
     }
     let native = eframe::NativeOptions {
         persist_window,

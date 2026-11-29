@@ -71,6 +71,7 @@ Home no longer has a fixed game list or fabricated Continue history. Signed-in H
 **Not connected yet:** party/chat, notifications, account balances, and game launching. Play and Join stay disabled. The 3D viewer renders Roblox's saved-state OBJ/MTL export, not an animated local rig or unsaved clothing/body drafts. Emote-wheel assignment remains unimplemented. Original-client pixel parity remains unverified.
 
 See the [Windows UI parity audit](docs/UI-PARITY.md) for the all-page/state inventory, concrete implementation differences and evidence still required before claiming original-client parity.
+The active implementation order and checklists are maintained in [PLAN.md](docs/PLAN.md): Profile, experience details, Connections, then Avatar; miscellaneous UI follows these core destinations.
 
 The upstream `upstream/` source remains unchanged. rsblox now links `rustudio-account` for its browser login flow and profile type; it does not yet integrate the game runtime.
 
@@ -94,6 +95,7 @@ cargo run -- --login                  # open the account dialog
 cargo run -- --avatar-user 1          # read-only public preview; does not restore a saved login
 cargo run -- --experience 1686885941   # open a full experience page
 cargo run -- --profile 1              # open a public profile inside the client
+cargo run -- --profile 1 --profile-list followers  # open the actual permission-aware list
 ```
 
 See [authentication and avatar notes](docs/AUTH-AVATAR.md) for API contracts and verification limits.

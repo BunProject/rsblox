@@ -57,12 +57,41 @@ pub(crate) struct PeoplePage {
 #[serde(rename_all = "camelCase")]
 struct PeopleIdsPage { data: Vec<Id>, next_page_cursor: Option<String> }
 
-pub(crate) fn friends(session: &RobloxSession, cursor: Option<&str>) -> Result<PeoplePage> {
-    let mut url = url::Url::parse(&format!("{BASE}/v1/users/{}/friends/find", session.profile.id)).unwrap();
-    url.query_pairs_mut().append_pair("limit", "50").append_pair("userSort", "2");
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum SocialList { Connections, Followers, Following }
+
+impl SocialList {
+    pub const ALL: [Self; 3] = [Self::Connections, Self::Followers, Self::Following];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Connections => "Connections",
+            Self::Followers => "Followers",
+            Self::Following => "Following",
+        }
+    }
+}
+
+pub(crate) fn social_page(session: &RobloxSession, user: u64, list: SocialList, cursor: Option<&str>) -> Result<PeoplePage> {
+    let route = match list {
+        SocialList::Connections => "friends/find",
+        SocialList::Followers => "followers",
+        SocialList::Following => "followings",
+    };
+    let mut url = url::Url::parse(&format!("{BASE}/v1/users/{user}/{route}")).unwrap();
+    url.query_pairs_mut().append_pair("limit", "50");
+    if list == SocialList::Connections { url.query_pairs_mut().append_pair("userSort", "2"); }
     if let Some(cursor) = cursor { url.query_pairs_mut().append_pair("cursor", cursor); }
-    let ids: FriendIds = session.get(url.as_str())?;
-    people(session, ids.page_items, ids.next_cursor)
+    if list == SocialList::Connections {
+        let ids: FriendIds = session.get(url.as_str())?;
+        return people(session, ids.page_items, ids.next_cursor);
+    }
+    let ids: PeopleIdsPage = session.get(url.as_str())?;
+    people(session, ids.data, ids.next_page_cursor)
+}
+
+pub(crate) fn friends(session: &RobloxSession, cursor: Option<&str>) -> Result<PeoplePage> {
+    social_page(session, session.profile.id, SocialList::Connections, cursor)
 }
 
 fn people(session: &RobloxSession, ids: Vec<Id>, cursor: Option<String>) -> Result<PeoplePage> {

@@ -6,6 +6,8 @@ use serde::Deserialize;
 use crate::account::{Result, RobloxSession};
 use crate::avatar_api::public_json;
 use crate::{catalog, connections_api, style};
+use crate::connections_api::{PeoplePage, Person, SocialList};
+use std::collections::HashMap;
 
 #[derive(Clone, Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -38,19 +40,22 @@ struct Creation {
 #[derive(Deserialize)]
 struct Place { id: u64 }
 
-#[derive(Clone, Copy, PartialEq)]
-enum Tab { About, Creations }
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum Tab { About, Creations, People(SocialList) }
 
-pub(crate) enum Action { Back, Avatar(u64), Experience(u64) }
+pub(crate) enum Action { Back, Avatar(u64), Experience(u64), Profile(u64), Login }
 
 enum Event {
     Identity(Result<Identity>),
     Count(usize, Result<u64>),
     Portrait(Option<egui::ColorImage>),
     Creations(Result<CreationPage>),
+    People(u64, Result<PeoplePage>),
+    PeopleImages(u64, Vec<(u64, egui::ColorImage)>),
 }
 
 pub(crate) struct Profile {
+    scroll_namespace: egui::Id,
     user: Option<u64>,
     identity: Option<Identity>,
     counts: [Option<u64>; 3],
@@ -65,6 +70,16 @@ pub(crate) struct Profile {
     creations_loading: bool,
     creations_error: Option<String>,
     cursor: Option<String>,
+    session: Option<Arc<RobloxSession>>,
+    social_return: Tab,
+    people_generation: u64,
+    people: Vec<Person>,
+    people_cursor: Option<String>,
+    people_loading: bool,
+    people_requested: bool,
+    people_error: Option<String>,
+    people_images_loading: usize,
+    people_textures: HashMap<u64, egui::TextureHandle>,
     tx: mpsc::Sender<Event>,
     rx: mpsc::Receiver<Event>,
     offline: bool,
@@ -74,10 +89,14 @@ impl Profile {
     pub fn new(offline: bool) -> Self {
         let (tx, rx) = mpsc::channel();
         Self {
+            scroll_namespace: egui::Id::new(uuid::Uuid::new_v4()),
             user: None, identity: None, counts: [None; 3], counts_loading: 0, portrait: None,
             loading: false, portrait_loading: false, tab: Tab::About, errors: Vec::new(),
             creations: catalog::Feed::new(offline), creations_requested: false,
             creations_loading: false, creations_error: None, cursor: None,
+            session: None, social_return: Tab::About, people_generation: 0, people: Vec::new(),
+            people_cursor: None, people_loading: false, people_requested: false, people_error: None,
+            people_images_loading: 0, people_textures: HashMap::new(),
             tx, rx, offline,
         }
     }
@@ -113,7 +132,59 @@ impl Profile {
     }
 
     pub fn busy(&self) -> bool {
-        self.loading || self.counts_loading > 0 || self.portrait_loading || self.creations_loading || self.creations.pending_images > 0
+        self.people_loading || self.people_images_loading > 0 || self.loading || self.counts_loading > 0 || self.portrait_loading || self.creations_loading || self.creations.pending_images > 0
+    }
+
+    pub fn user_id(&self) -> Option<u64> { self.user }
+
+    pub fn scroll_id(&self) -> egui::Id {
+        let generation = match self.tab { Tab::People(_) => self.people_generation, _ => 0 };
+        self.scroll_namespace.with((self.tab, generation))
+    }
+
+    fn reset_people(&mut self) {
+        self.people_generation += 1;
+        self.people.clear();
+        self.people_cursor = None;
+        self.people_loading = false;
+        self.people_requested = false;
+        self.people_error = None;
+        self.people_images_loading = 0;
+        self.people_textures.clear();
+    }
+
+    pub fn sync_session(&mut self, session: Option<Arc<RobloxSession>>) {
+        if matches!((&self.session, &session), (Some(current), Some(next)) if Arc::ptr_eq(current, next))
+            || (self.session.is_none() && session.is_none()) { return; }
+        self.session = session;
+        self.reset_people();
+    }
+
+    pub fn open_social(&mut self, list: SocialList) {
+        if self.tab == Tab::People(list) { return; }
+        if !matches!(self.tab, Tab::People(_)) { self.social_return = self.tab; }
+        self.tab = Tab::People(list);
+        self.reset_people();
+    }
+
+    pub fn close_social(&mut self) -> bool {
+        if !matches!(self.tab, Tab::People(_)) { return false; }
+        self.tab = self.social_return;
+        true
+    }
+
+    fn load_people(&mut self, ctx: &egui::Context) {
+        let (Some(session), Some(user), Tab::People(list)) = (self.session.clone(), self.user, self.tab) else { return; };
+        if self.offline || self.people_loading { return; }
+        self.people_loading = true;
+        self.people_requested = true;
+        self.people_error = None;
+        let (tx, generation, cursor, ctx) = (self.tx.clone(), self.people_generation, self.people_cursor.clone(), ctx.clone());
+        std::thread::spawn(move || {
+            let result = connections_api::social_page(&session, user, list, cursor.as_deref());
+            let _ = tx.send(Event::People(generation, result));
+            ctx.request_repaint();
+        });
     }
 
     fn load_creations(&mut self, ctx: &egui::Context) {
@@ -171,22 +242,105 @@ impl Profile {
                         Err(error) => self.creations_error = Some(error),
                     }
                 }
+                Event::People(generation, result) => {
+                    if generation != self.people_generation { continue; }
+                    self.people_loading = false;
+                    match result {
+                        Ok(page) => {
+                            self.people_cursor = page.next_page_cursor.filter(|cursor| !cursor.is_empty());
+                            let mut ids = Vec::new();
+                            for person in page.data {
+                                if self.people.iter().any(|existing| existing.id == person.id) { continue; }
+                                ids.push(person.id);
+                                self.people.push(person);
+                            }
+                            if !ids.is_empty() && !self.offline {
+                                self.people_images_loading += 1;
+                                let (tx, ctx) = (self.tx.clone(), ctx.clone());
+                                std::thread::spawn(move || {
+                                    let _ = tx.send(Event::PeopleImages(generation, connections_api::headshots(&ids, 150)));
+                                    ctx.request_repaint();
+                                });
+                            }
+                        }
+                        Err(error) => self.people_error = Some(error),
+                    }
+                }
+                Event::PeopleImages(generation, images) => {
+                    if generation != self.people_generation { continue; }
+                    self.people_images_loading -= 1;
+                    for (id, image) in images {
+                        self.people_textures.insert(id, ctx.load_texture(format!("profile-person-{id}"), image, Default::default()));
+                    }
+                }
             }
         }
         self.creations.poll(ctx);
+    }
+
+    fn show_people(&mut self, ui: &mut egui::Ui, list: SocialList) -> Option<Action> {
+        ui.label(style::bold(list.label(), 22.0));
+        if self.session.is_none() {
+            ui.label(format!("Log in to view {}.", list.label().to_lowercase()));
+            return ui.button("Log In").clicked().then_some(Action::Login);
+        }
+        if !self.people_requested { self.load_people(ui.ctx()); }
+        if let Some(error) = &self.people_error {
+            ui.colored_label(ui.visuals().error_fg_color, error);
+            if ui.add_enabled(!self.offline, egui::Button::new("Retry")).clicked() { self.load_people(ui.ctx()); }
+        }
+        let mut action = None;
+        for person in &self.people {
+            egui::Frame::new().fill(style::colors(ui.ctx()).surface).corner_radius(8).inner_margin(12).show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                ui.horizontal(|ui| {
+                    let (rect, response) = ui.allocate_exact_size(Vec2::splat(64.0), egui::Sense::click());
+                    ui.painter().circle_filled(rect.center(), 32.0, style::colors(ui.ctx()).hover);
+                    if let Some(texture) = self.people_textures.get(&person.id) {
+                        egui::Image::new(texture).corner_radius(32).paint_at(ui, rect);
+                    }
+                    if !self.people_textures.contains_key(&person.id) {
+                        style::icon(ui.painter(), rect.shrink(16.0), "avatar", style::colors(ui.ctx()).muted);
+                    }
+                    if response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() { action = Some(Action::Profile(person.id)); }
+                    ui.vertical(|ui| {
+                        if ui.add(egui::Button::new(style::bold(&person.display_name, 18.0)).frame(false)).clicked() { action = Some(Action::Profile(person.id)); }
+                        ui.label(RichText::new(format!("@{}", person.name)).color(style::colors(ui.ctx()).muted));
+                    });
+                });
+            });
+        }
+        if self.people_loading { ui.spinner(); }
+        if self.people_requested && self.people.is_empty() && !self.people_loading && self.people_error.is_none() {
+            ui.label(match list {
+                SocialList::Connections => "No connections.",
+                SocialList::Followers => "No followers.",
+                SocialList::Following => "Not following anyone.",
+            });
+        }
+        if self.people_cursor.is_some()
+            && ui.add_enabled(!self.people_loading && !self.offline, egui::Button::new("Load more")).clicked() {
+            self.load_people(ui.ctx());
+        }
+        action
     }
 
     pub fn show(&mut self, ui: &mut egui::Ui, session: Option<&Arc<RobloxSession>>) -> Option<Action> {
         let mut action = None;
         ui.horizontal(|ui| {
             if ui.button("‹ Back").clicked() { action = Some(Action::Back); }
-            if ui.add_enabled(!self.offline && !self.loading, egui::Button::new("Refresh")).clicked()
-                && let Some(user) = self.user { self.open(ui.ctx(), user); }
+            if ui.add_enabled(!self.offline && !self.loading, egui::Button::new("Refresh")).clicked() {
+                match self.tab {
+                    Tab::People(_) => self.reset_people(),
+                    _ => if let Some(user) = self.user { self.open(ui.ctx(), user); },
+                }
+            }
         });
         ui.add_space(20.0);
         if self.loading { ui.spinner(); }
         if self.offline { ui.label("You're offline."); }
         for error in &self.errors { ui.colored_label(ui.visuals().error_fg_color, error); }
+        let mut social = None;
         let Some(identity) = &self.identity else { return action; };
         ui.horizontal_wrapped(|ui| {
             let size = ui.available_width().min(160.0);
@@ -212,9 +366,9 @@ impl Profile {
                 }
                 ui.add_space(8.0);
                 ui.horizontal_wrapped(|ui| {
-                    for (index, label) in ["Connections", "Followers", "Following"].into_iter().enumerate() {
+                    for (index, list) in SocialList::ALL.into_iter().enumerate() {
                         let count = self.counts[index].map(|count| count.to_string()).unwrap_or_else(|| "—".into());
-                        ui.label(format!("{count} {label}"));
+                        if ui.add(egui::Button::new(format!("{count} {}", list.label())).frame(false)).clicked() { social = Some(list); }
                     }
                 });
                 ui.add_space(8.0);
@@ -223,13 +377,16 @@ impl Profile {
             });
         });
         if identity.is_banned { return action; }
+        if let Some(list) = social { self.open_social(list); }
         ui.add_space(24.0);
         ui.horizontal(|ui| {
             if ui.selectable_label(self.tab == Tab::About, "About").clicked() { self.tab = Tab::About; }
             if ui.selectable_label(self.tab == Tab::Creations, "Creations").clicked() { self.tab = Tab::Creations; }
         });
         ui.separator();
+        if let Tab::People(list) = self.tab { return self.show_people(ui, list).or(action); }
         if self.tab == Tab::About {
+            let identity = self.identity.as_ref().unwrap();
             ui.add_space(12.0);
             ui.label(style::bold("About", 22.0));
             ui.label(&identity.description);
@@ -271,6 +428,190 @@ impl Profile {
 mod tests {
     use super::*;
 
+    fn identity() -> Identity {
+        Identity {
+            id: 1, name: "Roblox".into(), display_name: "Roblox".into(),
+            description: "Welcome to the Roblox profile!".into(), created: "2006-02-27T21:06:40.3Z".into(),
+            is_banned: false, has_verified_badge: true,
+        }
+    }
+
+    fn profile_frame(profile: &mut Profile, ctx: &egui::Context, width: f32, events: Vec<egui::Event>) -> (Option<Action>, egui::FullOutput) {
+        let mut action = None;
+        let mut output = ctx.run_ui(egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, Vec2::new(width, 1000.0))),
+            events,
+            ..Default::default()
+        }, |ui| { action = profile.show(ui, None); });
+        assert!(output.platform_output.commands.iter().all(|command| !matches!(command, egui::OutputCommand::OpenUrl(_))));
+        output.textures_delta.clear();
+        (action, output)
+    }
+
+    fn click_profile(profile: &mut Profile, ctx: &egui::Context, width: f32, label: &str) -> Option<Action> {
+        let (_, output) = profile_frame(profile, ctx, width, Vec::new());
+        let position = output.shapes.iter().find_map(|shape| match &shape.shape {
+            egui::Shape::Text(text) if text.galley.text() == label => Some(text.pos + text.galley.size() / 2.0),
+            _ => None,
+        }).unwrap_or_else(|| panic!("Missing profile control: {label}"));
+        let events = |pressed| vec![egui::Event::PointerMoved(position), egui::Event::PointerButton {
+            pos: position, button: egui::PointerButton::Primary, pressed, modifiers: Default::default(),
+        }];
+        profile_frame(profile, ctx, width, events(true));
+        profile_frame(profile, ctx, width, events(false)).0
+    }
+
+    fn test_session() -> Arc<RobloxSession> {
+        use std::io::{BufRead, BufReader, Write};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = format!("http://{}/account", listener.local_addr().unwrap());
+        let server = std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut reader = BufReader::new(&stream);
+            loop {
+                let mut line = String::new();
+                assert!(reader.read_line(&mut line).unwrap() > 0);
+                if line == "\r\n" { break; }
+            }
+            let body = r#"{"id":7,"name":"test","displayName":"Test"}"#;
+            write!(stream, "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len()).unwrap();
+        });
+        let session = RobloxSession::validate_at("profile-test-session", &address).unwrap();
+        server.join().unwrap();
+        session
+    }
+
+    #[test]
+    fn social_pages_keep_server_order_and_reject_late_account_or_list_results() {
+        let ctx = egui::Context::default();
+        crate::style::install(&ctx);
+        let mut profile = Profile::new(true);
+        profile.open(&ctx, 1);
+        profile.sync_session(Some(test_session()));
+        profile.tab = Tab::Creations;
+        profile.open_social(SocialList::Followers);
+        let generation = profile.people_generation;
+        let page = |ids: &[u64], cursor| Ok(PeoplePage {
+            data: ids.iter().map(|id| Person { id: *id, name: format!("user{id}"), display_name: format!("Person {id}") }).collect(),
+            next_page_cursor: cursor,
+        });
+        profile.tx.send(Event::People(generation, page(&[42, 8], Some("next +/=".into())))).unwrap();
+        profile.poll(&ctx);
+        profile.tx.send(Event::People(generation, page(&[8, 19], None))).unwrap();
+        profile.poll(&ctx);
+        assert_eq!(profile.people.iter().map(|person| person.id).collect::<Vec<_>>(), [42, 8, 19]);
+        assert!(profile.people_cursor.is_none());
+        let scroll = profile.scroll_id();
+        profile.sync_session(Some(test_session()));
+        assert_ne!(scroll, profile.scroll_id());
+        profile.tx.send(Event::People(generation, page(&[42], Some("old".into())))).unwrap();
+        profile.tx.send(Event::PeopleImages(generation, vec![(42, egui::ColorImage::filled([1, 1], egui::Color32::RED))])).unwrap();
+        profile.poll(&ctx);
+        assert!(profile.people.is_empty());
+        assert!(profile.people_textures.is_empty());
+        assert!(profile.people_cursor.is_none());
+        assert!(!profile.people_requested);
+        profile.open_social(SocialList::Following);
+        profile.tx.send(Event::People(generation, Err("Old account failure".into()))).unwrap();
+        profile.poll(&ctx);
+        assert!(profile.people_error.is_none());
+        profile.identity = Some(identity());
+        profile.people_requested = true;
+        profile.people_loading = true;
+        let (_, output) = profile_frame(&mut profile, &ctx, 700.0, Vec::new());
+        let texts = |output: &egui::FullOutput| output.shapes.iter().filter_map(|shape| match &shape.shape {
+            egui::Shape::Text(text) => Some(text.galley.text()),
+            _ => None,
+        }).collect::<Vec<_>>().join("\n");
+        assert!(!texts(&output).contains("Not following anyone."));
+        assert!(profile.busy());
+        profile.people_loading = false;
+        let (_, output) = profile_frame(&mut profile, &ctx, 700.0, Vec::new());
+        assert!(texts(&output).contains("Not following anyone."));
+        profile.tx.send(Event::People(profile.people_generation, Err("Roblox returned HTTP 403.".into()))).unwrap();
+        profile.poll(&ctx);
+        let (_, output) = profile_frame(&mut profile, &ctx, 700.0, Vec::new());
+        assert!(texts(&output).contains("Roblox returned HTTP 403."));
+        assert!(texts(&output).contains("Retry"));
+        assert!(!texts(&output).contains("Not following anyone."));
+        assert!(profile.close_social());
+        assert!(profile.tab == Tab::Creations);
+        profile.sync_session(None);
+        assert!(profile.session.is_none());
+        assert!(profile.people.is_empty());
+    }
+
+    #[test]
+    fn nested_profile_back_restores_the_social_list_and_its_scroll_position() {
+        let ctx = egui::Context::default();
+        let mut app = crate::ClientApp::new(&ctx, crate::LaunchOptions { offline: true, ..Default::default() });
+        app.account.session = Some(test_session());
+        app.go(crate::Page::Connections);
+        app.open_profile(&ctx, 1);
+        app.profile.identity = Some(identity());
+        app.profile.sync_session(app.account.session.clone());
+        app.profile.open_social(SocialList::Followers);
+        app.profile.people_requested = true;
+        app.profile.people = (10..60).map(|id| Person { id, name: format!("user{id}"), display_name: format!("Person {id}") }).collect();
+        let original_scroll = app.profile.scroll_id();
+        let frame = |app: &mut crate::ClientApp, events| {
+            let mut output = ctx.run_ui(egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, Vec2::new(700.0, 1000.0))),
+                events,
+                ..Default::default()
+            }, |ui| app.render(ui));
+            output.textures_delta.clear();
+            output
+        };
+        frame(&mut app, Vec::new());
+        frame(&mut app, vec![egui::Event::PointerMoved(egui::pos2(500.0, 700.0)), egui::Event::MouseWheel {
+            unit: egui::MouseWheelUnit::Point, delta: egui::vec2(0.0, -800.0), modifiers: Default::default(),
+            phase: egui::TouchPhase::Move,
+        }]);
+        for _ in 0..30 { frame(&mut app, Vec::new()); }
+        let output = frame(&mut app, Vec::new());
+        let (label, position) = output.shapes.iter().find_map(|shape| match &shape.shape {
+            egui::Shape::Text(text) if text.galley.text().starts_with("Person ") && (150.0..850.0).contains(&text.pos.y) => {
+                Some((text.galley.text().to_owned(), text.pos + text.galley.size() / 2.0))
+            }
+            _ => None,
+        }).unwrap();
+        for pressed in [true, false] {
+            frame(&mut app, vec![egui::Event::PointerMoved(position), egui::Event::PointerButton {
+                pos: position, button: egui::PointerButton::Primary, pressed, modifiers: Default::default(),
+            }]);
+        }
+        assert_eq!(app.profile.user_id(), Some(label.strip_prefix("Person ").unwrap().parse().unwrap()));
+        assert_eq!(app.profile_history.len(), 1);
+        assert_ne!(app.profile.scroll_id(), original_scroll);
+        frame(&mut app, vec![egui::Event::Key {
+            key: egui::Key::Escape, physical_key: None, pressed: true, repeat: false, modifiers: Default::default(),
+        }]);
+        let output = frame(&mut app, Vec::new());
+        assert_eq!(app.profile.user_id(), Some(1));
+        assert!(app.profile.tab == Tab::People(SocialList::Followers));
+        assert_eq!(app.profile.scroll_id(), original_scroll);
+        let restored = output.shapes.iter().find_map(|shape| match &shape.shape {
+            egui::Shape::Text(text) if text.galley.text() == label => Some(text.pos + text.galley.size() / 2.0),
+            _ => None,
+        }).unwrap();
+        assert!((restored.y - position.y).abs() < 1.0, "List moved from {position:?} to {restored:?}");
+        assert_eq!(app.profile.people.len(), 50);
+        app.open_profile(&ctx, 99);
+        app.account.session = None;
+        app.poll(&ctx);
+        app.back_profile();
+        assert_eq!(app.profile.user_id(), Some(1));
+        assert!(app.profile.tab == Tab::People(SocialList::Followers));
+        assert!(app.profile.people.is_empty());
+        assert!(app.profile.session.is_none());
+        assert_ne!(app.profile.scroll_id(), original_scroll);
+        app.back_profile();
+        assert!(app.profile.tab == Tab::About);
+        app.back_profile();
+        assert_eq!(app.page, crate::Page::Connections);
+    }
+
     #[test]
     fn switching_profiles_disconnects_old_public_data_and_images() {
         let ctx = egui::Context::default();
@@ -292,39 +633,39 @@ mod tests {
         crate::style::install(&ctx);
         let mut profile = Profile::new(true);
         profile.open(&ctx, 1);
-        profile.identity = Some(Identity {
-            id: 1, name: "Roblox".into(), display_name: "Roblox".into(),
-            description: "Welcome to the Roblox profile!".into(), created: "2006-02-27T21:06:40.3Z".into(),
-            is_banned: false, has_verified_badge: true,
-        });
+        profile.identity = Some(identity());
         for width in [480.0, 700.0, 1440.0] {
             for theme in [egui::ThemePreference::Dark, egui::ThemePreference::Light] {
                 ctx.set_theme(theme);
-                let mut output = ctx.run_ui(egui::RawInput {
-                    screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, Vec2::new(width, 1000.0))),
-                    ..Default::default()
-                }, |ui| {
-                    profile.show(ui, None);
-                });
-                let button = output.shapes.iter().find_map(|shape| match &shape.shape {
-                    egui::Shape::Text(text) if text.galley.job.text == "View Avatar" => Some(text.pos + text.galley.size() / 2.0),
-                    _ => None,
-                }).unwrap();
-                output.textures_delta.clear();
-                for pressed in [true, false] {
-                    let mut action = None;
-                    let mut output = ctx.run_ui(egui::RawInput {
-                        screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, Vec2::new(width, 1000.0))),
-                        events: vec![egui::Event::PointerMoved(button), egui::Event::PointerButton {
-                            pos: button, button: egui::PointerButton::Primary, pressed, modifiers: Default::default(),
-                        }],
-                        ..Default::default()
-                    }, |ui| {
-                        action = profile.show(ui, None);
-                    });
-                    if !pressed { assert!(matches!(action, Some(Action::Avatar(1)))); }
-                    assert!(output.platform_output.commands.iter().all(|command| !matches!(command, egui::OutputCommand::OpenUrl(_))));
-                    output.textures_delta.clear();
+                assert!(matches!(click_profile(&mut profile, &ctx, width, "View Avatar"), Some(Action::Avatar(1))));
+            }
+        }
+    }
+
+    #[test]
+    fn social_counts_open_login_without_claiming_anonymous_lists_are_empty() {
+        for width in [480.0, 700.0, 1440.0] {
+            for theme in [egui::ThemePreference::Dark, egui::ThemePreference::Light] {
+                let ctx = egui::Context::default();
+                crate::style::install(&ctx);
+                ctx.set_theme(theme);
+                let mut profile = Profile::new(true);
+                profile.open(&ctx, 1);
+                profile.identity = Some(identity());
+                for list in SocialList::ALL {
+                    click_profile(&mut profile, &ctx, width, &format!("— {}", list.label()));
+                    assert!(profile.tab == Tab::People(list));
+                    assert!(!profile.people_requested);
+                    let (_, output) = profile_frame(&mut profile, &ctx, width, Vec::new());
+                    let text = output.shapes.iter().filter_map(|shape| match &shape.shape {
+                        egui::Shape::Text(text) => Some(text.galley.text()),
+                        _ => None,
+                    }).collect::<Vec<_>>().join("\n");
+                    assert!(text.contains(&format!("Log in to view {}.", list.label().to_lowercase())));
+                    assert!(!text.contains("No connections."));
+                    assert!(!text.contains("No followers."));
+                    assert!(!text.contains("Not following anyone."));
+                    assert!(matches!(click_profile(&mut profile, &ctx, width, "Log In"), Some(Action::Login)));
                 }
             }
         }

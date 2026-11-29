@@ -20,6 +20,7 @@ mod settings;
 mod search;
 mod profile;
 
+pub use connections_api::SocialList;
 use catalog::Experience;
 use egui::{Align2, FontId, Pos2, Rect, RichText, Sense, Stroke, Vec2};
 use std::path::PathBuf;
@@ -40,6 +41,7 @@ pub struct LaunchOptions {
     pub login: bool,
     pub experience: Option<u64>,
     pub profile: Option<u64>,
+    pub profile_list: Option<SocialList>,
     #[cfg(target_os = "android")]
     pub android_app: Option<android_activity::AndroidApp>,
 }
@@ -76,6 +78,7 @@ pub struct ClientApp {
     profile: profile::Profile,
     public_avatar: avatar_ui::AvatarEditor,
     profile_return: Page,
+    profile_history: Vec<profile::Profile>,
     avatar_from_profile: bool,
     navigation_user: Option<u64>,
     navigation_headshot: Option<egui::TextureHandle>,
@@ -126,6 +129,7 @@ impl ClientApp {
             avatar,
             connections: connections::Connections::new(options.offline),
             profile: profile::Profile::new(options.offline), profile_return: Page::Home,
+            profile_history: Vec::new(),
             public_avatar: avatar_ui::AvatarEditor::new(options.offline),
             avatar_from_profile: false,
             navigation_user: None, navigation_headshot: None, navigation_headshot_rx: None,
@@ -153,7 +157,10 @@ impl ClientApp {
             log_status: None,
         };
         if let Some(id) = app.options.experience { app.open_experience(ctx, id); }
-        if let Some(user) = app.options.profile { app.open_profile(ctx, user); }
+        if let Some(user) = app.options.profile {
+            app.open_profile(ctx, user);
+            if let Some(list) = app.options.profile_list { app.profile.open_social(list); }
+        }
         if !app.options.offline {
             app.refresh(ctx);
         }
@@ -201,6 +208,8 @@ impl ClientApp {
         self.home.poll(ctx);
         self.charts.poll(ctx);
         self.search_feed.poll(ctx);
+        self.profile.sync_session(self.account.session.clone());
+        for profile in &mut self.profile_history { profile.sync_session(self.account.session.clone()); }
         self.profile.poll(ctx);
     }
 
@@ -209,9 +218,30 @@ impl ClientApp {
     }
 
     fn open_profile(&mut self, ctx: &egui::Context, user: u64) {
-        if !matches!(self.page, Page::Profile | Page::PublicAvatar) { self.profile_return = self.page; }
+        match self.page {
+            Page::Profile | Page::PublicAvatar => {
+                if self.profile.user_id() != Some(user) {
+                    let previous = std::mem::replace(&mut self.profile, profile::Profile::new(self.options.offline));
+                    self.profile_history.push(previous);
+                }
+            }
+            _ => {
+                self.profile_return = self.page;
+                self.profile_history.clear();
+            }
+        }
         self.go(Page::Profile);
         self.profile.open(ctx, user);
+    }
+
+    fn back_profile(&mut self) {
+        if self.profile.close_social() { return; }
+        if let Some(previous) = self.profile_history.pop() {
+            self.profile = previous;
+            self.page = Page::Profile;
+            return;
+        }
+        self.page = self.profile_return;
     }
 
     fn open_experience(&mut self, ctx: &egui::Context, id: u64) {
@@ -275,7 +305,7 @@ impl ClientApp {
             if self.dialog.is_none() && !self.account.open {
                 match self.page {
                     Page::Experience => self.page = self.detail_return,
-                    Page::Profile => self.page = self.profile_return,
+                    Page::Profile => self.back_profile(),
                     Page::PublicAvatar => self.page = Page::Profile,
                     Page::Avatar if self.avatar_from_profile => self.go(Page::Profile),
                     Page::About => self.go(Page::More),
@@ -313,7 +343,9 @@ impl ClientApp {
         egui::CentralPanel::default()
             .frame(egui::Frame::new().fill(style::colors(ui.ctx()).background).inner_margin(match self.page { Page::More | Page::About | Page::SafetySupport | Page::AppInformation | Page::Settings | Page::DevicePreferences => egui::Margin::ZERO, _ => egui::Margin::symmetric(32, 22) }))
             .show(ui, |ui| {
-                egui::ScrollArea::vertical().id_salt(("page", self.page as u8, self.search_query().is_empty(), self.details.game.as_ref().map(|game| game.universe_id), self.collection.as_deref()))
+                let detail = (self.page == Page::Experience).then(|| self.details.game.as_ref().map(|game| game.universe_id)).flatten();
+                let profile = (self.page == Page::Profile).then(|| self.profile.scroll_id());
+                egui::ScrollArea::vertical().id_salt(("page", self.page as u8, self.search_query().is_empty(), detail, self.collection.as_deref(), profile))
                     .auto_shrink([false, false]).show(ui, |ui| self.content(ui));
             });
         self.home.fetch_images(&ctx);
@@ -500,7 +532,9 @@ impl ClientApp {
         }
         if self.page == Page::Profile {
             match self.profile.show(ui, self.account.session.as_ref()) {
-                Some(profile::Action::Back) => self.page = self.profile_return,
+                Some(profile::Action::Back) => self.back_profile(),
+                Some(profile::Action::Profile(user)) => self.open_profile(ui.ctx(), user),
+                Some(profile::Action::Login) => self.account.open = true,
                 Some(profile::Action::Experience(id)) => self.open_experience(ui.ctx(), id),
                 Some(profile::Action::Avatar(user)) => {
                     if self.account.session.as_ref().is_some_and(|session| session.profile.id == user) {
@@ -1679,10 +1713,17 @@ mod tests {
         assert_eq!(app.profile_return, Page::Connections);
         app.open_profile(&ctx, 156);
         assert_eq!(app.profile_return, Page::Connections);
+        let previous_profile_scroll = app.profile.scroll_id();
+        app.open_profile(&ctx, 156);
+        assert_ne!(app.profile.scroll_id(), previous_profile_scroll);
+        assert_eq!(app.profile_history.len(), 1);
         app.open_experience(&ctx, 1686885941);
         assert_eq!(app.detail_return, Page::Profile);
         click_text(&mut app, &ctx, "‹  Back");
         assert_eq!(app.page, Page::Profile);
+        click_text(&mut app, &ctx, "‹ Back");
+        assert_eq!(app.page, Page::Profile);
+        assert_eq!(app.profile.user_id(), Some(1));
         click_text(&mut app, &ctx, "‹ Back");
         assert_eq!(app.page, Page::Connections);
         app.avatar.preview_user(&ctx, 42);
