@@ -130,5 +130,37 @@
       "rsblox-android-arm64.apk": "72e734055f50badaeb77ea5f45a8b326fc677f1470c821ad65978ecc8065ea4e"
     },
     "scope": "native Windows empty search-field typography/color and startup/rendering in guest Home and offline signed-out Avatar; actual suggestion interactions verified separately by headless controls and native Linux, not authenticated or native Windows autocomplete; full original-client parity remains incomplete"
+  },
+  "colorModeVerification": {
+    "commit": "a385eb28e0898012c98dec9e836210647528bd68",
+    "implementationCommit": "f85e9ff83317f77901535834f01640dbea0eb85a",
+    "run": "https://github.com/BunProject/rsblox/actions/runs/46226029648",
+    "initialRun": "https://github.com/BunProject/rsblox/actions/runs/46225367554",
+    "initialRunFinding": "Native light Avatar capture exposed white-on-white selected frameless Customize text; corrected before this verification.",
+    "artifact": "rsblox-windows-ui",
+    "fontModes": ["fallback", "portable-reference"],
+    "fontManifest": "reference-fonts/font-manifest.json",
+    "deployment": "version-2c6fd5e09aaf4cfa",
+    "captures": [
+      {"name": "home-desktop.png", "width": 1440, "height": 1000, "exitCode": 0, "sha256": "ee6bf54b873b653bef11fc8d17fb0eae88fcb2978ba80384573cb4e2ac22c86d"},
+      {"name": "home-narrow.png", "width": 700, "height": 500, "exitCode": 0, "sha256": "06699fdc11926536041c5a76d6c2a0f19fbe6e54abb61dba5c3a496606af8ddc"},
+      {"name": "avatar-signed-out.png", "width": 1440, "height": 1000, "exitCode": 0, "sha256": "6000fa64ed58f021e47e9c131f60a41c3a5ad69903e626c0248a251c49b60fc7"},
+      {"name": "device-preferences-dark.png", "width": 1440, "height": 1000, "exitCode": 0, "sha256": "6b445588de17ed4e902acb9c38c1becbfabd5ff9fe2386f1486969981601f8be"},
+      {"name": "device-preferences-light.png", "width": 1440, "height": 1000, "exitCode": 0, "sha256": "ebd2c85924b6f7fb6a45b93ed05d400d66c57933c5cdc4a4bf4967fe1d1b3933"},
+      {"name": "device-preferences-light-narrow.png", "width": 700, "height": 500, "exitCode": 0, "sha256": "e7a4523d5d3c3779dad3f11d839925b11276cecb0ef82a5317f62d9f427f9fe4"},
+      {"name": "avatar-light.png", "width": 1440, "height": 1000, "exitCode": 0, "sha256": "b4da6d3045e1b0ae7cd5f744974cd4761fb4c99561baa3beca4bb43d3851bf84"},
+      {"name": "reference-fonts/home-desktop.png", "width": 1440, "height": 1000, "exitCode": 0, "sha256": "03dbbac24a7c89e71bcda1b97011ba61862ed99b430983c1e0b904bd58f4fe90"},
+      {"name": "reference-fonts/home-narrow.png", "width": 700, "height": 500, "exitCode": 0, "sha256": "8a64953558d557169cbf1b95d1de07685d9bc720fb9dfbc69c6ac377d421e394"},
+      {"name": "reference-fonts/avatar-signed-out.png", "width": 1440, "height": 1000, "exitCode": 0, "sha256": "f003301b39e91fed088c03f96892037f0f3f3153a811a126baa18acc60f7687c"},
+      {"name": "reference-fonts/device-preferences-dark.png", "width": 1440, "height": 1000, "exitCode": 0, "sha256": "f4fd2aa059abc5735020fa6ddd89170e3e54094ffafad6917af6c6b5916b728c"},
+      {"name": "reference-fonts/device-preferences-light.png", "width": 1440, "height": 1000, "exitCode": 0, "sha256": "22c904cfa76c1d17b956c62f5ee27afc6477649fa91ceaa70890d52ddeb2359e"},
+      {"name": "reference-fonts/device-preferences-light-narrow.png", "width": 700, "height": 500, "exitCode": 0, "sha256": "fb244e62bd51eb403fd87c32835f1680f45e6b3e835d1b5e59a1dbb5f5d10e63"},
+      {"name": "reference-fonts/avatar-light.png", "width": 1440, "height": 1000, "exitCode": 0, "sha256": "b125e7ad411049a668448e2dff1cb0d4f17fabd0435767345c1b9241aa042296"}
+    ],
+    "packageSha256": {
+      "rsblox.exe": "c35f90be6d48a464abe0838a298a3dcdfe4588c4cab31ac2de78d283938783c8",
+      "rsblox-android-arm64.apk": "5ed6d072f772776dfc94f2a33a0ed6f7fe7dd377dec5a701f03b89c64a5c34a7"
+    },
+    "scope": "Native Windows startup/rendering in guest dark Home, signed-out dark/light Avatar and CLI-selected dark/light Device Preferences at the listed sizes, with fallback and relocated original fonts. All PNG dimensions/hashes/exits and six font hashes independently verified; source-font preferences and both-font light Avatar visually inspected. Popup pointer/arrow/Enter/Escape, per-user storage and System input tested separately by controls and native Linux. No authenticated Windows, native Windows popup interaction, OS theme-toggle capture, original-renderer pixel equality or all-page parity claim."
   }
 }
