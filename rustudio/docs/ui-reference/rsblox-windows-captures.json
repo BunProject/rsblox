@@ -1,0 +1,39 @@
+{
+  "application": "rsblox",
+  "commit": "b6052acef54544cc41cfd72277d1cd1fe0eecf19",
+  "run": "https://github.com/BunProject/rsblox/actions/runs/46214626140",
+  "artifact": "rsblox-windows-ui",
+  "renderer": "native eframe WGPU on the Windows GitHub-hosted runner",
+  "fonts": "distributed fallback; original Builder fonts were not installed",
+  "captures": [
+    {
+      "name": "home-desktop.png",
+      "width": 1440,
+      "height": 1000,
+      "exitCode": 0,
+      "sha256": "513ce887f3058103e7284f1ae414d2c3f10b76fa90f79cd94409b43acb4cab54",
+      "state": "guest Home with actual public collections and CDN images"
+    },
+    {
+      "name": "home-narrow.png",
+      "width": 700,
+      "height": 500,
+      "exitCode": 0,
+      "sha256": "26598ecdb0f6232e7b3b6de0bc978f03e6254116fe9bac63094f3b95f331dea9",
+      "state": "guest Home with actual public collections and CDN images"
+    },
+    {
+      "name": "avatar-signed-out.png",
+      "width": 1440,
+      "height": 1000,
+      "exitCode": 0,
+      "sha256": "21deec9f992b2f2aef7b18007fd1fa038530b92a7b5dcb4f80130603ffccd5e2",
+      "state": "signed-out offline Avatar preview, not an authenticated saved avatar"
+    }
+  ],
+  "packageSha256": {
+    "rsblox.exe": "afe983da998674c5018bb2ef5f1b62a37a6d3aabe24bae7a937977cea59ac5e3",
+    "rsblox-android-arm64.apk": "aa1bfbb2c241b09ae15e347039d14084b76664deddf98e24064e0b1937047ac6"
+  },
+  "scope": "native startup and rendering for the three captured states only; not original-client visual equivalence or full UI parity"
+}
