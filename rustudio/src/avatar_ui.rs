@@ -404,7 +404,9 @@ impl AvatarEditor {
         ui.horizontal(|ui| {
             for (label, category) in [("Customize", Category::Wearing), ("Characters", Category::Characters)] {
                 let active = (category == Category::Characters) == (self.category == Category::Characters);
-                if ui.add(egui::Button::new(bold(label, 20.0)).selected(active).frame(false)).clicked() {
+                if ui.add(egui::Button::new(bold(label, 20.0)
+                    .color(match active { true => style::colors(ui.ctx()).text, false => style::colors(ui.ctx()).muted }))
+                    .selected(active).frame(false)).clicked() {
                     self.category = category; self.search.clear(); self.asset_type = 0;
                 }
             }

@@ -1759,6 +1759,12 @@ mod tests {
         }).unwrap();
         assert_eq!(selected.galley.job.sections[0].format.color, egui::Color32::PLACEHOLDER);
         assert_eq!(selected.fallback_color, TEXT);
+        let output = frame(&mut app, &ctx, 1440.0);
+        let active_tab = output.shapes.iter().find_map(|shape| match &shape.shape {
+            egui::Shape::Text(text) if text.galley.text() == "Customize" => Some(text),
+            _ => None,
+        }).unwrap();
+        assert_eq!(active_tab.galley.job.sections[0].format.color, style::colors(&ctx).text);
         app.go(Page::DevicePreferences);
         click_text(&mut app, &ctx, "Light");
         for key in [egui::Key::ArrowDown, egui::Key::ArrowDown, egui::Key::Enter] {
