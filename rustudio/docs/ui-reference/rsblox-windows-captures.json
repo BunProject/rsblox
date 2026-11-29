@@ -75,5 +75,39 @@
       "rsblox-android-arm64.apk": "4447857cd3bea228cb673e70e45ad3ef0869275f6034e47bb8a9f8722ae27d52"
     },
     "scope": "portable optional original-font loading and native rendering for these three states; not complete typography, layout, interaction or original-client parity"
+  },
+  "navigationHeadshotVerification": {
+    "commit": "0e5d72adfbd20a812408cae87e30cb1d6ed1759c",
+    "run": "https://github.com/BunProject/rsblox/actions/runs/46217374856",
+    "artifact": "rsblox-windows-ui",
+    "fontModes": ["fallback", "portable-reference"],
+    "captures": [
+      {
+        "name": "reference-fonts/home-desktop.png",
+        "width": 1440,
+        "height": 1000,
+        "exitCode": 0,
+        "sha256": "d67f6001cee22c611fbba076f6352dc7c46134260985eedc483853176d782424"
+      },
+      {
+        "name": "reference-fonts/home-narrow.png",
+        "width": 700,
+        "height": 500,
+        "exitCode": 0,
+        "sha256": "5e4d37285eac8ba7f21b071216d5811b4c37c01c0c70327ad8fecf8593b50b17"
+      },
+      {
+        "name": "reference-fonts/avatar-signed-out.png",
+        "width": 1440,
+        "height": 1000,
+        "exitCode": 0,
+        "sha256": "772dcf8124f7f39af688582b79a41baaeb72b221be9c5c779063f8c2469b477e"
+      }
+    ],
+    "packageSha256": {
+      "rsblox.exe": "5af9d02f713f8fc87009df6d934673f0ef9e24ed5129258ecdb1f809c64a9b15",
+      "rsblox-android-arm64.apk": "7001ec3c1fc0b843019f390a3838a9df0233eb60dc25191a00e64eb1484e6a26"
+    },
+    "scope": "signed-out circular Avatar placeholder, original-font portability and native startup/rendering for these three states; no authenticated Windows portrait or original-client full-parity claim"
   }
 }
