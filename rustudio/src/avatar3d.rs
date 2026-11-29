@@ -32,6 +32,7 @@ impl Viewer {
     pub fn install_gpu(&mut self, state: &eframe::egui_wgpu::RenderState) {
         if self.gpu.is_none() { self.gpu = Some(Gpu::new(state.clone())); }
     }
+    pub fn authenticated(&self) -> bool { self.session.is_some() }
     pub fn sync_user(&mut self, user: Option<u64>, session: Option<Arc<RobloxSession>>) {
         let same_session = matches!((&self.session, &session), (None, None))
             || matches!((&self.session, &session), (Some(a), Some(b)) if Arc::ptr_eq(a, b));

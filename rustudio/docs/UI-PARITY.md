@@ -6,6 +6,18 @@ Match **all original Windows player UI and details**, not only Home or the exper
 
 The comparison must cover default, hover, selected, focused, disabled, loading, empty, error, confirmation and signed-in/signed-out states; scrolling, navigation, keyboard input and transition behavior; fonts, icons, colors, measurements, clipping, text wrapping and responsive landscape layouts. Keep real account isolation and credential-safe diagnostics, the unchanged upstream, and landscape-only Android. Do not replace missing actions with simulated success.
 
+## Current implementation priority
+
+Prioritize the user's primary destinations: **Profile, experience details opened from thumbnails, Connections, and Avatar**. Complete their content, real-data actions, account boundaries and navigation before miscellaneous preferences or minor visual adjustments. This changes work order, not the requirement to distinguish reconstructed controls from verified original parity.
+
+### Public profile navigation
+
+`src/profile.rs` adds an in-app public profile rather than sending connection portraits to a browser. Connection portraits and Profile buttons queue an internal route; the signed-in account name opens its own profile, while account management remains available through the gear. About reads the actual Users identity, biography, creation timestamp and verified flag; social counts come independently from Friends endpoints, without converting failures to zero. Creations reads the public user-game endpoint with its actual cursor, filters entries without a root place, and reuses the existing metadata/thumbnail/CDN and game-card pipeline. That endpoint supplies creator IDs/types, not names; the loaded profile supplies the creator name until game metadata enrichment arrives. Clicking a creation enters existing experience details and Back restores the profile tab.
+
+The pinned deferred module #22 proto #3598 explicitly routes to `ProfilePlatform` with user ID/detail and `profileType=User`. Protos #4836/#4838 identify native profile wrappers, not a complete original layout. These findings establish an internal destination; they do **not** prove the new About/Creations layout equals every original profile platform/SDUI variant. Social-list drilldowns, profile connection/follow/block/report operations, badges, collections and other original modules remain incomplete.
+
+Public Avatar previews run in a separate editor instance with no editing session. Its viewer alone can use the active account's read transport for 3D exports, which return HTTP 403 anonymously; anonymous profile navigation defaults to the real 2D avatar image. Visiting another user's avatar must never replace the signed-in editor's draft or turn it into editable foreign-user data. Reopening a profile replaces its event channel and feed, dropping old identity/count/portrait/creation responses before they can enter the new page. Rendering and real pointer regressions cover widths 480/700/1440, dark/light themes, internal connection portrait clicks, detail return navigation and editor isolation. Public API contracts were also exercised without a login; native Linux captures were inspected. Current Windows captures are extended with a live public-profile startup case; success of PNG/exit checks alone does not establish API success, Windows interaction or original profile parity.
+
 ## Authoritative reference inspected
 
 Official Windows deployment **0.748.0.7481526**, `version-2c6fd5e09aaf4cfa`:

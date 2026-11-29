@@ -165,8 +165,8 @@ impl AvatarEditor {
         }
     }
 
-    pub fn poll(&mut self, ctx: &egui::Context) {
-        self.viewer.sync_user(self.user_id, self.session.clone());
+    pub fn poll(&mut self, ctx: &egui::Context, viewer_session: Option<Arc<RobloxSession>>) {
+        self.viewer.sync_user(self.user_id, viewer_session.or_else(|| self.session.clone()));
         self.viewer.poll(ctx);
         while let Ok((generation, event)) = self.rx.try_recv() {
             if generation != self.generation { continue }
@@ -299,7 +299,7 @@ impl AvatarEditor {
             };
             ui.horizontal_wrapped(|ui| {
                 ui.label(RichText::new(caption).color(style::colors(ui.ctx()).muted));
-                if ui.button("Log In").clicked() { login = true; }
+                if !self.viewer.authenticated() && ui.button("Log In").clicked() { login = true; }
             });
         }
         if let Some(session) = &self.session {
@@ -466,7 +466,7 @@ impl AvatarEditor {
             };
             ui.add_space(28.0);
             ui.label(RichText::new(caption).color(style::colors(ui.ctx()).muted));
-            if self.session.is_none() { ui.label(RichText::new("Log in to browse items you own.").size(13.0).color(style::colors(ui.ctx()).muted)); }
+            if self.session.is_none() && !self.viewer.authenticated() { ui.label(RichText::new("Log in to browse items you own.").size(13.0).color(style::colors(ui.ctx()).muted)); }
         }
         let columns = ((ui.available_width() + 12.0) / 138.0).floor().max(1.0) as usize;
         let width = ((ui.available_width() - 12.0 * (columns - 1) as f32) / columns as f32).floor();

@@ -28,7 +28,8 @@ $captures = @(
     @{ Name = 'device-preferences-dark'; Arguments = @('--offline', '--device-preferences', '--theme', 'dark', '--size', '1440x1000') },
     @{ Name = 'device-preferences-light'; Arguments = @('--offline', '--device-preferences', '--theme', 'light', '--size', '1440x1000') },
     @{ Name = 'device-preferences-light-narrow'; Arguments = @('--offline', '--device-preferences', '--theme', 'light', '--size', '700x500') },
-    @{ Name = 'avatar-light'; Arguments = @('--offline', '--avatar', '--theme', 'light', '--size', '1440x1000') }
+    @{ Name = 'avatar-light'; Arguments = @('--offline', '--avatar', '--theme', 'light', '--size', '1440x1000') },
+    @{ Name = 'profile-public'; Arguments = @('--profile', '1', '--theme', 'dark', '--size', '1440x1000') }
 )
 $results = foreach ($capture in $captures) {
     $image = Join-Path $output ($capture.Name + '.png')

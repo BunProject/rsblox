@@ -30,6 +30,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 if id == 0 { return Err("Universe ID must be positive".into()); }
                 options.experience = Some(id);
             }
+            "--profile" => {
+                let user: u64 = args.next().ok_or("Missing user ID")?.parse()?;
+                if user == 0 { return Err("User ID must be positive".into()); }
+                options.profile = Some(user);
+            }
             "--login" => options.login = true,
             "--screenshot" => {
                 persist_window = false;
@@ -45,7 +50,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 }
             }
             "--help" | "-h" => {
-                println!("rsblox — native Rust Roblox player client\n\nUsage: rsblox [--offline] [--avatar] [--avatar-user USER_ID] [--login] [--device-preferences] [--theme system|dark|light] [--experience UNIVERSE_ID] [--size WIDTHxHEIGHT] [--screenshot FILE.png]\n\n--avatar-user opens a read-only public avatar and does not restore a saved login.");
+                println!("rsblox — native Rust Roblox player client\n\nUsage: rsblox [--offline] [--avatar] [--avatar-user USER_ID] [--login] [--device-preferences] [--theme system|dark|light] [--profile USER_ID] [--experience UNIVERSE_ID] [--size WIDTHxHEIGHT] [--screenshot FILE.png]\n\n--avatar-user opens a read-only public avatar and does not restore a saved login.");
                 return Ok(());
             }
             "--version" | "-V" => {

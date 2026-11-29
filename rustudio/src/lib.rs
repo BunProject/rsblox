@@ -18,6 +18,7 @@ mod about;
 mod menu_list;
 mod settings;
 mod search;
+mod profile;
 
 use catalog::Experience;
 use egui::{Align2, FontId, Pos2, Rect, RichText, Sense, Stroke, Vec2};
@@ -38,6 +39,7 @@ pub struct LaunchOptions {
     pub avatar_user: Option<u64>,
     pub login: bool,
     pub experience: Option<u64>,
+    pub profile: Option<u64>,
     #[cfg(target_os = "android")]
     pub android_app: Option<android_activity::AndroidApp>,
 }
@@ -50,6 +52,8 @@ enum Page {
     All,
     Avatar,
     Connections,
+    Profile,
+    PublicAvatar,
     Experience,
     More,
     About,
@@ -69,6 +73,10 @@ pub struct ClientApp {
     account: account::Account,
     avatar: avatar_ui::AvatarEditor,
     connections: connections::Connections,
+    profile: profile::Profile,
+    public_avatar: avatar_ui::AvatarEditor,
+    profile_return: Page,
+    avatar_from_profile: bool,
     navigation_user: Option<u64>,
     navigation_headshot: Option<egui::TextureHandle>,
     navigation_headshot_rx: Option<Receiver<Option<egui::ColorImage>>>,
@@ -117,6 +125,9 @@ impl ClientApp {
             account,
             avatar,
             connections: connections::Connections::new(options.offline),
+            profile: profile::Profile::new(options.offline), profile_return: Page::Home,
+            public_avatar: avatar_ui::AvatarEditor::new(options.offline),
+            avatar_from_profile: false,
             navigation_user: None, navigation_headshot: None, navigation_headshot_rx: None,
             details: experience::Details::new(options.offline),
             more: more::More::new(options.offline),
@@ -142,6 +153,7 @@ impl ClientApp {
             log_status: None,
         };
         if let Some(id) = app.options.experience { app.open_experience(ctx, id); }
+        if let Some(user) = app.options.profile { app.open_profile(ctx, user); }
         if !app.options.offline {
             app.refresh(ctx);
         }
@@ -189,10 +201,17 @@ impl ClientApp {
         self.home.poll(ctx);
         self.charts.poll(ctx);
         self.search_feed.poll(ctx);
+        self.profile.poll(ctx);
     }
 
     fn search_query(&self) -> &str {
         match self.options.offline { true => self.search.trim(), false => &self.search_requested }
+    }
+
+    fn open_profile(&mut self, ctx: &egui::Context, user: u64) {
+        if !matches!(self.page, Page::Profile | Page::PublicAvatar) { self.profile_return = self.page; }
+        self.go(Page::Profile);
+        self.profile.open(ctx, user);
     }
 
     fn open_experience(&mut self, ctx: &egui::Context, id: u64) {
@@ -207,6 +226,7 @@ impl ClientApp {
 
     fn go(&mut self, page: Page) {
         self.page = page;
+        self.avatar_from_profile = false;
         if page == Page::Home || page == Page::Charts { self.all_source = page; }
         self.search.clear();
         self.search_suggestions.close();
@@ -238,7 +258,8 @@ impl ClientApp {
         self.home.sync_session(&ctx, self.account.session.clone());
         self.poll(&ctx);
         self.avatar.sync_session(&ctx, self.account.session.clone());
-        self.avatar.poll(&ctx);
+        self.avatar.poll(&ctx, None);
+        self.public_avatar.poll(&ctx, self.account.session.clone());
         self.connections.sync_session(&ctx, self.account.session.clone());
         self.connections.poll(&ctx);
         self.details.sync_session(&ctx, self.account.session.clone());
@@ -254,6 +275,9 @@ impl ClientApp {
             if self.dialog.is_none() && !self.account.open {
                 match self.page {
                     Page::Experience => self.page = self.detail_return,
+                    Page::Profile => self.page = self.profile_return,
+                    Page::PublicAvatar => self.page = Page::Profile,
+                    Page::Avatar if self.avatar_from_profile => self.go(Page::Profile),
                     Page::About => self.go(Page::More),
                     Page::SafetySupport => self.go(Page::More),
                     Page::AppInformation => self.go(Page::About),
@@ -297,6 +321,7 @@ impl ClientApp {
         self.search_feed.fetch_images(&ctx);
         self.show_dialog(&ctx);
         self.account.show(&ctx, self.options.offline);
+        if let Some(user) = self.connections.profile_request.take() { self.open_profile(&ctx, user); }
     }
 
     fn navigation(&mut self, ui: &mut egui::Ui) {
@@ -395,6 +420,10 @@ impl ClientApp {
                     }
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         if ui.add(egui::Button::new(bold(label, 14.0).color(style::colors(ui.ctx()).background)).fill(style::colors(ui.ctx()).text).min_size(Vec2::new(84.0, 36.0))).clicked() {
+                            if let Some(session) = &self.account.session {
+                                self.open_profile(ui.ctx(), session.profile.id);
+                                return;
+                            }
                             self.dialog = None;
                             self.account.open = true;
                         }
@@ -469,11 +498,35 @@ impl ClientApp {
             if login { self.account.open = true; }
             return;
         }
+        if self.page == Page::Profile {
+            match self.profile.show(ui, self.account.session.as_ref()) {
+                Some(profile::Action::Back) => self.page = self.profile_return,
+                Some(profile::Action::Experience(id)) => self.open_experience(ui.ctx(), id),
+                Some(profile::Action::Avatar(user)) => {
+                    if self.account.session.as_ref().is_some_and(|session| session.profile.id == user) {
+                        self.go(Page::Avatar);
+                        self.avatar_from_profile = true;
+                        return;
+                    }
+                    self.public_avatar.preview_user(ui.ctx(), user);
+                    self.public_avatar.viewer.three_dimensional = self.account.session.is_some();
+                    self.go(Page::PublicAvatar);
+                }
+                None => {},
+            }
+            return;
+        }
+        if self.page == Page::PublicAvatar {
+            if ui.button("‹ Back").clicked() { self.page = Page::Profile; }
+            if self.public_avatar.show(ui) { self.account.open = true; }
+            return;
+        }
         if self.page == Page::Connections {
             if self.connections.show(ui) { self.account.open = true; }
             return;
         }
         if self.page == Page::Avatar {
+            if self.avatar_from_profile && ui.button("‹ Back").clicked() { self.go(Page::Profile); }
             if self.avatar.show(ui) { self.account.open = true; }
             return;
         }
@@ -484,7 +537,7 @@ impl ClientApp {
             false => match self.page {
                 Page::Home => "Home", Page::Charts => "Charts",
                 Page::All => self.collection.as_ref().and_then(|id| self.feed().collections.iter().find(|collection| collection.id == *id)).map(|collection| collection.title.as_str()).unwrap_or("Experiences"),
-                Page::Avatar => "Avatar", Page::Connections => "Connections", Page::Experience => "Experience", Page::More => "More", Page::About => "About", Page::SafetySupport => "Help & Safety", Page::AppInformation => "App Information", Page::Settings => "Settings", Page::DevicePreferences => "Device Preferences",
+                Page::Avatar | Page::PublicAvatar => "Avatar", Page::Connections => "Connections", Page::Profile => "Profile", Page::Experience => "Experience", Page::More => "More", Page::About => "About", Page::SafetySupport => "Help & Safety", Page::AppInformation => "App Information", Page::Settings => "Settings", Page::DevicePreferences => "Device Preferences",
             },
         };
         let (heading, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 40.0), Sense::hover());
@@ -742,7 +795,7 @@ impl ClientApp {
             }
         }
         let ready = self.started.elapsed() > Duration::from_millis(500)
-            && (!(self.home.loading || self.charts.loading || self.home.pending_images > 0 || self.charts.pending_images > 0 || self.account.busy || self.connections.busy() || self.details.busy() || self.avatar.loading || self.avatar.viewer.loading || self.avatar.pending_images > 0) || self.started.elapsed() > Duration::from_secs(25));
+            && (!(self.home.loading || self.charts.loading || self.home.pending_images > 0 || self.charts.pending_images > 0 || self.account.busy || self.connections.busy() || self.profile.busy() || self.public_avatar.loading || self.public_avatar.viewer.loading || self.details.busy() || self.avatar.loading || self.avatar.viewer.loading || self.avatar.pending_images > 0) || self.started.elapsed() > Duration::from_secs(25));
         if ready && !self.screenshot_requested {
             ctx.send_viewport_cmd(egui::ViewportCommand::Screenshot(egui::UserData::default()));
             self.screenshot_requested = true;
@@ -764,6 +817,7 @@ impl eframe::App for ClientApp {
     fn persist_egui_memory(&self) -> bool { false }
     fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
         if self.page == Page::Avatar && let Some(state) = frame.wgpu_render_state() { self.avatar.viewer.install_gpu(state); }
+        if self.page == Page::PublicAvatar && let Some(state) = frame.wgpu_render_state() { self.public_avatar.viewer.install_gpu(state); }
         self.render(ui);
         self.capture(ui.ctx());
     }
@@ -1612,6 +1666,37 @@ mod tests {
                 },
             ]);
         }
+    }
+
+    #[test]
+    fn profile_routes_keep_the_connections_origin_and_game_detail_return() {
+        let ctx = egui::Context::default();
+        let mut app = offline_app(&ctx);
+        app.go(Page::Connections);
+        app.connections.profile_request = Some(1);
+        frame(&mut app, &ctx, 1440.0);
+        assert_eq!(app.page, Page::Profile);
+        assert_eq!(app.profile_return, Page::Connections);
+        app.open_profile(&ctx, 156);
+        assert_eq!(app.profile_return, Page::Connections);
+        app.open_experience(&ctx, 1686885941);
+        assert_eq!(app.detail_return, Page::Profile);
+        click_text(&mut app, &ctx, "‹  Back");
+        assert_eq!(app.page, Page::Profile);
+        click_text(&mut app, &ctx, "‹ Back");
+        assert_eq!(app.page, Page::Connections);
+        app.avatar.preview_user(&ctx, 42);
+        app.public_avatar.preview_user(&ctx, 1);
+        app.go(Page::PublicAvatar);
+        click_text(&mut app, &ctx, "‹ Back");
+        assert_eq!(app.page, Page::Profile);
+        assert_eq!(app.avatar.user_id, Some(42));
+        assert_eq!(app.public_avatar.user_id, Some(1));
+        app.go(Page::Avatar);
+        app.avatar_from_profile = true;
+        click_text(&mut app, &ctx, "‹ Back");
+        assert_eq!(app.page, Page::Profile);
+        assert_eq!(app.avatar.user_id, Some(42));
     }
 
     #[test]

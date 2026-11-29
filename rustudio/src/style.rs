@@ -149,6 +149,7 @@ pub fn icon_variant(painter: &egui::Painter, rect: Rect, name: &str, color: Colo
     let builder = painter.ctx().data(|data| data.get_temp::<bool>(egui::Id::new("builder-icons"))).unwrap_or(false);
     let (original, fallback) = match name {
         "check" => ('\u{f120}', '\u{ea5e}'),
+        "verified" => ('\u{f214}', '\u{ea5e}'),
         "shop" => ('\u{f1d8}', '\u{eaaf}'),
         "groups" => ('\u{f1fb}', '\u{ebf2}'),
         "inventory" => ('\u{f113}', '\u{ea77}'),

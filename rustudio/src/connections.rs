@@ -18,6 +18,7 @@ enum Event {
 }
 
 pub(crate) struct Connections {
+    pub profile_request: Option<u64>,
     session: Option<Arc<RobloxSession>>,
     generation: u64,
     search_revision: u64,
@@ -47,7 +48,7 @@ pub(crate) struct Connections {
 impl Connections {
     pub fn new(offline: bool) -> Self {
         let (tx, rx) = mpsc::channel();
-        Self { session: None, generation: 0, search_revision: 0, tx, rx,
+        Self { profile_request: None, session: None, generation: 0, search_revision: 0, tx, rx,
             friends: Vec::new(), requests: Vec::new(), results: Vec::new(), cursors: HashMap::new(),
             loading: HashSet::new(), presence: HashMap::new(), statuses: HashMap::new(),
             textures: HashMap::new(), asked: HashSet::new(), presence_loading: false,
@@ -198,12 +199,12 @@ impl Connections {
             let color = match presence.user_presence_type { 2 => BLUE, _ => Color32::from_rgb(82, 207, 121) };
             ui.painter().circle_filled(rect.right_bottom() - Vec2::splat(size * 0.13), size * 0.09, color);
         }
-        if response.clicked() { ui.ctx().open_url(egui::OpenUrl::new_tab(format!("https://www.roblox.com/users/{}/profile", person.id))); }
         response.on_hover_cursor(egui::CursorIcon::PointingHand)
     }
 
-    pub fn carousel(&self, ui: &mut egui::Ui) -> bool {
+    pub fn carousel(&mut self, ui: &mut egui::Ui) -> bool {
         let mut open = false;
+        let mut profile = None;
         ui.horizontal(|ui| {
             ui.label(bold("Connections", 22.0));
             if let Some(count) = self.count { ui.label(RichText::new(count.to_string()).color(style::colors(ui.ctx()).muted)); }
@@ -220,12 +221,13 @@ impl Connections {
                 people.sort_by_key(|p| (std::cmp::Reverse(self.presence.get(&p.id).map(|p| p.user_presence_type).unwrap_or(0)), p.display_name.to_lowercase()));
                 for p in people.into_iter().take(30) {
                     ui.allocate_ui_with_layout(Vec2::new(88.0, 110.0), egui::Layout::top_down(egui::Align::Center), |ui| {
-                        self.avatar(ui, p, 70.0).on_hover_text(self.presence.get(&p.id).map(Presence::label).unwrap_or(""));
+                        if self.avatar(ui, p, 70.0).on_hover_text(self.presence.get(&p.id).map(Presence::label).unwrap_or("")).clicked() { profile = Some(p.id); }
                         ui.add(egui::Label::new(&p.display_name).truncate());
                     });
                 }
             });
         });
+        self.profile_request = profile;
         open
     }
 
@@ -273,7 +275,7 @@ impl Connections {
             egui::Frame::new().fill(style::colors(ui.ctx()).surface).corner_radius(10).inner_margin(12).show(ui, |ui| {
                 ui.set_width(ui.available_width());
                 ui.horizontal_wrapped(|ui| {
-                    self.avatar(ui, &person, 64.0);
+                    if self.avatar(ui, &person, 64.0).clicked() { self.profile_request = Some(person.id); }
                     ui.vertical(|ui| {
                         ui.label(bold(&person.display_name, 18.0));
                         ui.label(RichText::new(format!("@{}", person.name)).color(style::colors(ui.ctx()).muted));
@@ -295,7 +297,7 @@ impl Connections {
                             _ => {}
                         }
                     });
-                    if ui.button("Profile ↗").clicked() { ctx.open_url(egui::OpenUrl::new_tab(format!("https://www.roblox.com/users/{}/profile", person.id))); }
+                    if ui.button("Profile").clicked() { self.profile_request = Some(person.id); }
                 });
             });
         }
@@ -321,6 +323,34 @@ impl Connections {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn connection_portraits_request_an_internal_profile_without_opening_a_browser() {
+        let ctx = egui::Context::default();
+        style::install(&ctx);
+        let mut connections = Connections::new(true);
+        connections.friends.push(Person { id: 1, name: "Roblox".into(), display_name: "Roblox".into() });
+        let input = || egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, Vec2::new(700.0, 500.0))),
+            ..Default::default()
+        };
+        let mut output = ctx.run_ui(input(), |ui| { connections.carousel(ui); });
+        let position = output.shapes.iter().find_map(|shape| match &shape.shape {
+            egui::Shape::Circle(circle) if circle.radius == 35.0 => Some(circle.center),
+            _ => None,
+        }).unwrap();
+        output.textures_delta.clear();
+        for pressed in [true, false] {
+            let mut input = input();
+            input.events = vec![egui::Event::PointerMoved(position), egui::Event::PointerButton {
+                pos: position, button: egui::PointerButton::Primary, pressed, modifiers: Default::default(),
+            }];
+            let mut output = ctx.run_ui(input, |ui| { connections.carousel(ui); });
+            assert!(output.platform_output.commands.iter().all(|command| !matches!(command, egui::OutputCommand::OpenUrl(_))));
+            output.textures_delta.clear();
+        }
+        assert_eq!(connections.profile_request, Some(1));
+    }
+
     #[test]
     fn stale_pages_and_search_results_never_replace_current_connections() {
         let ctx = egui::Context::default();

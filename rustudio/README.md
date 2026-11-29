@@ -53,6 +53,7 @@ See [build instructions](docs/BUILDING.md) for toolchain versions, local builds,
 
 - Dark/light/System native player shell with Home, Charts, Avatar and Connections navigation.
 - Responsive experience grid and a real account-backed Connections carousel.
+- In-app public profiles from connection portraits/buttons and the signed-in account name: real identity, portrait, biography, join date and social counts; public Creations with pagination and game-detail navigation. Public Avatar previews use a separate read-only viewer, never the account's editable draft.
 - Global experience search with real legacy autocomplete, arrow/pointer selection, Enter confirmation and clear/Cancel; local feed filters remain available offline.
 - Public experience metadata, ratings, and thumbnails from Roblox APIs.
 - Full-window experience pages with a large screenshot gallery, creator/metadata, About, game-pass Store, paginated Servers, favorites and working browser links.
@@ -92,6 +93,7 @@ cargo run -- --avatar                 # open the editor
 cargo run -- --login                  # open the account dialog
 cargo run -- --avatar-user 1          # read-only public preview; does not restore a saved login
 cargo run -- --experience 1686885941   # open a full experience page
+cargo run -- --profile 1              # open a public profile inside the client
 ```
 
 See [authentication and avatar notes](docs/AUTH-AVATAR.md) for API contracts and verification limits.
