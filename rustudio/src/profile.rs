@@ -114,7 +114,16 @@ impl ProfileAction {
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct About { description: Option<String>, join_date_time: Option<String> }
+struct About {
+    name: Option<String>,
+    description: Option<String>,
+    social_links: Option<HashMap<String, SocialLink>>,
+    name_history: Option<Vec<String>>,
+    join_date_time: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct SocialLink { target: Option<String> }
 
 #[derive(Deserialize)]
 struct CurrentlyWearing { assets: Vec<ItemRef> }
@@ -206,12 +215,13 @@ impl Counts {
     }
 }
 
-fn platform(session: Option<&RobloxSession>, user: u64) -> Result<Platform> {
+fn platform(session: Option<&RobloxSession>, user: u64, essential: bool) -> Result<Platform> {
     let body = serde_json::json!({
         "profileId": user, "profileType": "User",
         "components": [{"component": "UserProfileHeader"}, {"component": "About"}, {"component": "Actions"},
             {"component": "CurrentlyWearing"}, {"component": "Experiences"}, {"component": "ProfileBackground"}],
         "includeComponentOrdering": true,
+        "onlyEssentialComponents": essential,
     });
     match session {
         Some(session) => crate::diagnostics::decode(session.post(PLATFORM_URL, &body)?, PLATFORM_URL),
@@ -257,13 +267,14 @@ struct Creation {
 struct Place { id: u64 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-enum Tab { About, Creations, People(SocialList) }
+enum Tab { About, AboutDetails, Creations, People(SocialList) }
 
 pub(crate) enum Action { Back, Avatar(u64), Experience(u64), Profile(u64), Login }
 
 enum Event {
     Identity(Result<Identity>),
     Header(u64, Result<Box<Platform>>),
+    Supplement(u64, Result<Box<Platform>>),
     Mutation(u64, ProfileAction, Result<()>),
     Wearing(u64, Result<Vec<Item>>),
     Featured(u64, Result<Vec<catalog::Experience>>),
@@ -282,6 +293,8 @@ pub(crate) struct Profile {
     header_loading: bool,
     header_requested: bool,
     header_error: Option<String>,
+    body_loading: bool,
+    body_error: Option<String>,
     writing: Option<ProfileAction>,
     confirm: Option<ProfileAction>,
     action_notice: Option<String>,
@@ -302,6 +315,7 @@ pub(crate) struct Profile {
     loading: bool,
     portrait_loading: bool,
     tab: Tab,
+    about_visit: u64,
     errors: Vec<String>,
     creations: catalog::Feed,
     creations_requested: bool,
@@ -330,12 +344,13 @@ impl Profile {
             scroll_namespace: egui::Id::new(uuid::Uuid::new_v4()),
             user: None, identity: None, header: None, header_loading: false, header_requested: false,
             header_error: None, account_generation: 0, portrait: None,
+            body_loading: false, body_error: None,
             writing: None, confirm: None, action_notice: None, action_error: None,
             component_ordering: Vec::new(), sections: Components::default(), wearing: Wearing::default(),
             featured: catalog::Feed::new(offline), featured_requested: false, featured_loading: false, featured_error: None,
             item_images: HashMap::new(), item_images_requested: std::collections::HashSet::new(),
             item_images_loading: 0, item_images_error: None,
-            loading: false, portrait_loading: false, tab: Tab::About, errors: Vec::new(),
+            loading: false, portrait_loading: false, tab: Tab::About, about_visit: 0, errors: Vec::new(),
             creations: catalog::Feed::new(offline), creations_requested: false,
             creations_loading: false, creations_error: None, cursor: None,
             session: None, social_return: Tab::About, people_generation: 0, people: Vec::new(),
@@ -365,13 +380,13 @@ impl Profile {
     }
 
     pub fn busy(&self) -> bool {
-        self.writing.is_some() || self.wearing.loading || self.featured_loading || self.featured.pending_images > 0 || self.item_images_loading > 0 || self.people_loading || self.people_images_loading > 0 || self.loading || self.header_loading || self.portrait_loading || self.creations_loading || self.creations.pending_images > 0
+        self.writing.is_some() || self.wearing.loading || self.featured_loading || self.featured.pending_images > 0 || self.item_images_loading > 0 || self.people_loading || self.people_images_loading > 0 || self.loading || self.header_loading || self.body_loading || self.portrait_loading || self.creations_loading || self.creations.pending_images > 0
     }
 
     pub fn user_id(&self) -> Option<u64> { self.user }
 
     pub fn scroll_id(&self) -> egui::Id {
-        let generation = match self.tab { Tab::People(_) => self.people_generation, _ => 0 };
+        let generation = match self.tab { Tab::People(_) => self.people_generation, Tab::AboutDetails => self.about_visit, _ => 0 };
         self.scroll_namespace.with((self.tab, generation))
     }
 
@@ -390,6 +405,8 @@ impl Profile {
         self.account_generation += 1;
         self.header = None;
         self.header_error = None;
+        self.body_loading = false;
+        self.body_error = None;
         self.writing = None;
         self.confirm = None;
         self.action_notice = None;
@@ -427,10 +444,22 @@ impl Profile {
     pub fn close_drilldown(&mut self) -> bool {
         match self.tab {
             Tab::People(_) => self.tab = self.social_return,
-            Tab::Creations => self.tab = Tab::About,
+            Tab::Creations | Tab::AboutDetails => self.tab = Tab::About,
             _ => return false,
         }
         true
+    }
+
+    fn merge_platform(&mut self, mut platform: Platform) {
+        if let Some(header) = platform.components.header.take() {
+            self.header = Some(header);
+            self.header_error = None;
+        }
+        self.component_ordering = platform.component_ordering;
+        self.sections.about = platform.components.about.or(self.sections.about.take());
+        self.sections.actions = platform.components.actions.or(self.sections.actions.take());
+        self.sections.currently_wearing = platform.components.currently_wearing.or(self.sections.currently_wearing.take());
+        self.sections.experiences = platform.components.experiences.or(self.sections.experiences.take());
     }
 
     fn load_header(&mut self, ctx: &egui::Context) {
@@ -439,9 +468,12 @@ impl Profile {
         self.clear_platform();
         self.header_requested = true;
         self.header_loading = true;
+        self.body_loading = true;
         let (tx, ctx, generation, session) = (self.tx.clone(), ctx.clone(), self.account_generation, self.session.clone());
         std::thread::spawn(move || {
-            let _ = tx.send(Event::Header(generation, platform(session.as_deref(), user).map(Box::new)));
+            let _ = tx.send(Event::Header(generation, platform(session.as_deref(), user, true).map(Box::new)));
+            ctx.request_repaint();
+            let _ = tx.send(Event::Supplement(generation, platform(session.as_deref(), user, false).map(Box::new)));
             ctx.request_repaint();
         });
     }
@@ -616,13 +648,19 @@ impl Profile {
                     if generation != self.account_generation { continue; }
                     self.header_loading = false;
                     match result {
-                        Ok(mut platform) => {
-                            self.header = platform.components.header.take();
-                            self.component_ordering = platform.component_ordering;
-                            self.sections = platform.components;
+                        Ok(platform) => {
+                            self.merge_platform(*platform);
                             if self.header.is_none() { self.header_error = Some("Profile information is unavailable.".into()); }
                         }
                         Err(error) => self.header_error = Some(error),
+                    }
+                }
+                Event::Supplement(generation, result) => {
+                    if generation != self.account_generation { continue; }
+                    self.body_loading = false;
+                    match result {
+                        Ok(platform) => self.merge_platform(*platform),
+                        Err(error) => self.body_error = Some(error),
                     }
                 }
                 Event::Mutation(generation, action, result) => {
@@ -817,6 +855,33 @@ impl Profile {
         action
     }
 
+    fn show_about(&self, ui: &mut egui::Ui) {
+        let about = self.sections.about.as_ref().unwrap();
+        ui.label(style::bold(about.name.as_ref().map(|name| format!("About {name}")).unwrap_or_else(|| "About".into()), 22.0));
+        ui.label(about.description.as_deref().filter(|description| !description.is_empty()).unwrap_or("No bio yet."));
+        ui.add_space(24.0);
+        ui.label(style::bold("Social Links", 22.0));
+        if let Some(links) = &about.social_links {
+            ui.horizontal_wrapped(|ui| {
+                for (key, label) in [("facebook", "Facebook"), ("x", "X"), ("youtube", "YouTube"), ("twitch", "Twitch"), ("guilded", "Guilded")] {
+                    if let Some(target) = links.get(key).and_then(|link| link.target.as_deref()) {
+                        ui.label(format!("{label}: {target}"));
+                    }
+                }
+            });
+        }
+        if about.social_links.is_none() { ui.label("No social links."); }
+        ui.add_space(24.0);
+        ui.label(style::bold("Previous Names", 22.0));
+        ui.label(about.name_history.as_ref().filter(|names| !names.is_empty()).map(|names| names.join(", ")).unwrap_or_else(|| "No previous names.".into()));
+        if let Some(year) = about.join_date_time.as_deref().and_then(|date| date.get(..4))
+            .filter(|year| year.bytes().all(|digit| digit.is_ascii_digit())) {
+            ui.add_space(24.0);
+            ui.label(style::bold("Statistics", 22.0));
+            ui.label(format!("Joined in {year}"));
+        }
+    }
+
     fn show_wearing(&mut self, ui: &mut egui::Ui) {
         if !self.wearing.requested { self.load_wearing(ui.ctx()); }
         ui.label(style::bold("Currently Wearing", 22.0));
@@ -938,24 +1003,34 @@ impl Profile {
             if ui.add_enabled(!self.offline && !self.loading && self.writing.is_none(), egui::Button::new("Refresh")).clicked() {
                 match self.tab {
                     Tab::People(_) => self.reset_people(),
+                    Tab::AboutDetails => self.load_header(ui.ctx()),
                     _ => if let Some(user) = self.user { self.open(ui.ctx(), user); },
                 }
             }
         });
         ui.add_space(20.0);
-        if self.loading || self.header_loading { ui.spinner(); }
+        if self.loading || self.header_loading || self.body_loading { ui.spinner(); }
         if self.offline { ui.label("You're offline."); }
         for error in &self.errors { ui.colored_label(ui.visuals().error_fg_color, error); }
         if let Some(error) = &self.header_error {
             ui.colored_label(ui.visuals().error_fg_color, error);
             if ui.add_enabled(!self.offline && self.writing.is_none(), egui::Button::new("Retry profile")).clicked() { self.load_header(ui.ctx()); }
         }
+        if let Some(error) = &self.body_error {
+            ui.colored_label(ui.visuals().error_fg_color, error);
+            if ui.add_enabled(!self.offline && self.writing.is_none(), egui::Button::new("Retry details")).clicked() { self.load_header(ui.ctx()); }
+        }
         if let Some(notice) = &self.action_notice { ui.label(notice); }
         if let Some(error) = &self.action_error { ui.colored_label(ui.visuals().error_fg_color, error); }
-        let tab = self.tab;
         if self.identity.as_ref().is_some_and(|identity| identity.is_banned) {
             return self.show_header(ui, session).or(action);
         }
+        if self.tab == Tab::AboutDetails {
+            if self.sections.about.is_some() { self.show_about(ui); }
+            if !self.header_loading && !self.body_loading && self.sections.about.is_none() { ui.label("About information is unavailable."); }
+            return action;
+        }
+        let tab = self.tab;
         if self.component_ordering.is_empty() || tab != Tab::About {
             action = self.show_header(ui, session).or(action);
             ui.add_space(24.0);
@@ -972,13 +1047,15 @@ impl Profile {
                 }
                 Component::About if self.sections.about.is_some() => {
                     let about = self.sections.about.as_ref().unwrap();
-                    ui.label(style::bold("About", 22.0));
-                    ui.label(about.description.as_deref().filter(|description| !description.is_empty()).unwrap_or("No bio yet."));
-                    if let Some(year) = about.join_date_time.as_deref().and_then(|date| date.get(..4))
-                        .filter(|year| year.bytes().all(|digit| digit.is_ascii_digit())) {
-                        ui.add_space(24.0);
-                        ui.label(style::bold("Statistics", 22.0));
-                        ui.label(format!("Joined in {year}"));
+                    let mut description = egui::text::LayoutJob::simple(
+                        about.description.as_deref().filter(|text| !text.is_empty()).unwrap_or("No bio yet.").into(),
+                        egui::TextStyle::Body.resolve(ui.style()), style::colors(ui.ctx()).content, ui.available_width(),
+                    );
+                    description.wrap.max_rows = 2;
+                    ui.label(description);
+                    if ui.link(RichText::new("More").color(style::colors(ui.ctx()).text)).clicked() {
+                        self.about_visit += 1;
+                        self.tab = Tab::AboutDetails;
                     }
                 },
                 Component::CurrentlyWearing if self.sections.currently_wearing.as_ref().is_some_and(|wearing| !wearing.assets.is_empty()) => {
@@ -1338,7 +1415,9 @@ mod tests {
                 profile.open(&ctx, 1);
                 let mut platform = snapshot(Some(header(Some(true))));
                 platform.component_ordering = vec![Component::Experiences, Component::CurrentlyWearing, Component::UserProfileHeader, Component::About];
-                platform.components.about = Some(About { description: Some("Biography from ProfilePlatform".into()), join_date_time: Some("2006-02-27T21:06:40.3Z".into()) });
+                platform.components.about = Some(serde_json::from_value(serde_json::json!({
+                    "description": "Biography from ProfilePlatform", "joinDateTime": "2006-02-27T21:06:40.3Z"
+                })).unwrap());
                 platform.components.currently_wearing = Some(CurrentlyWearing { assets: vec![ItemRef { asset_id: 607702162, item_type: ItemType::Asset }] });
                 platform.components.experiences = Some(FeaturedExperiences { experiences: vec![UniverseRef { universe_id: 1686885941 }] });
                 profile.tx.send(Event::Header(0, Ok(Box::new(platform)))).unwrap();
@@ -1358,12 +1437,13 @@ mod tests {
                 }).unwrap_or_else(|| panic!("Missing component text: {label} at {width}"));
                 assert!(position("Experiences") < position("Currently Wearing"));
                 assert!(position("Currently Wearing") < position("Roblox"));
-                assert!(position("Roblox") < position("About"));
-                position("Biography from ProfilePlatform");
-                profile.component_ordering.rotate_right(1);
+                assert!(position("Roblox") < position("Biography from ProfilePlatform"));
+                click_profile(&mut profile, &ctx, width, "More");
+                assert_eq!(profile.tab, Tab::AboutDetails);
                 let (_, about) = profile_frame(&mut profile, &ctx, width, Vec::new());
                 assert!(about.shapes.iter().any(|shape| matches!(&shape.shape, egui::Shape::Text(text) if text.galley.text() == "Joined in 2006")));
-                profile.component_ordering.rotate_left(1);
+                assert!(profile.close_drilldown());
+                assert_eq!(profile.scroll_id(), overview);
                 assert!(matches!(click_profile(&mut profile, &ctx, width, "Blox Fruits"), Some(Action::Experience(994732206))));
                 click_profile(&mut profile, &ctx, width, "View All");
                 assert_eq!(profile.tab, Tab::Creations);
@@ -1387,13 +1467,176 @@ mod tests {
     }
 
     #[test]
+    fn supplementary_components_preserve_essential_data_and_isolate_failures_and_accounts() {
+        for fails in [false, true] {
+            let ctx = egui::Context::default();
+            crate::style::install(&ctx);
+            let mut profile = Profile::new(true);
+            profile.open(&ctx, 1);
+            profile.header_loading = true;
+            profile.body_loading = true;
+            let mut essential = snapshot(Some(header(Some(true))));
+            essential.components.currently_wearing = Some(CurrentlyWearing { assets: Vec::new() });
+            profile.tx.send(Event::Header(0, Ok(Box::new(essential)))).unwrap();
+            profile.poll(&ctx);
+            assert!(!profile.header_loading);
+            assert!(profile.body_loading && profile.busy());
+            let supplement = || crate::diagnostics::decode::<Platform>(serde_json::json!({
+                "componentOrdering":["UserProfileHeader", "About", "CurrentlyWearing"],
+                "components":{"UserProfileHeader":null,"CurrentlyWearing":null,"About":{"description":"Supplementary biography"}}
+            }), PLATFORM_URL).unwrap();
+            let result = match fails { true => Err("Roblox returned HTTP 429.".into()), false => Ok(Box::new(supplement())) };
+            profile.tx.send(Event::Supplement(0, result)).unwrap();
+            profile.poll(&ctx);
+            assert!(!profile.body_loading);
+            assert_eq!(profile.header.as_ref().unwrap().names.username, "Roblox");
+            assert!(profile.sections.currently_wearing.is_some());
+            assert!(profile.header_error.is_none());
+            assert_eq!(profile.body_error.is_some(), fails);
+            let (_, output) = profile_frame(&mut profile, &ctx, 700.0, Vec::new());
+            assert_eq!(output.shapes.iter().any(|shape| matches!(&shape.shape,
+                egui::Shape::Text(text) if text.galley.text() == "Retry details")), fails);
+            if !fails {
+                click_profile(&mut profile, &ctx, 700.0, "More");
+                assert_eq!(profile.tab, Tab::AboutDetails);
+            }
+            profile.sync_session(Some(test_session()));
+            profile.tx.send(Event::Supplement(0, Ok(Box::new(supplement())))).unwrap();
+            profile.tx.send(Event::Supplement(0, Err("Old supplemental failure".into()))).unwrap();
+            profile.poll(&ctx);
+            assert!(profile.sections.about.is_none());
+            assert!(profile.body_error.is_none());
+            assert!(!profile.body_loading);
+        }
+    }
+
+    #[test]
+    fn about_more_back_and_account_change_keep_real_navigation_boundaries() {
+        let ctx = egui::Context::default();
+        let mut app = crate::ClientApp::new(&ctx, crate::LaunchOptions { offline: true, ..Default::default() });
+        app.open_profile(&ctx, 1);
+        app.profile.header = Some(header(Some(true)));
+        app.profile.component_ordering = vec![Component::UserProfileHeader, Component::About, Component::Experiences];
+        app.profile.sections.about = Some(serde_json::from_value(serde_json::json!({
+            "name":"Roblox", "description":"A full biography line.\n".repeat(40),
+            "nameHistory":["EarlierName"], "joinDateTime":"2006-02-27"
+        })).unwrap());
+        app.profile.sections.experiences = Some(FeaturedExperiences { experiences: vec![UniverseRef { universe_id: 1686885941 }] });
+        app.profile.featured_requested = true;
+        app.profile.featured.games = catalog::test_experiences();
+        let frame = |app: &mut crate::ClientApp, events| {
+            let mut output = ctx.run_ui(egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, Vec2::new(700.0, 500.0))),
+                events, ..Default::default()
+            }, |ui| app.render(ui));
+            output.textures_delta.clear();
+            assert!(output.platform_output.commands.iter().all(|command| !matches!(command, egui::OutputCommand::OpenUrl(_))));
+            output
+        };
+        frame(&mut app, Vec::new());
+        frame(&mut app, vec![egui::Event::PointerMoved(egui::pos2(600.0, 450.0)), egui::Event::MouseWheel {
+            unit: egui::MouseWheelUnit::Point, delta: egui::vec2(0.0, -100.0), modifiers: Default::default(), phase: egui::TouchPhase::Move,
+        }]);
+        for _ in 0..30 { frame(&mut app, Vec::new()); }
+        let output = frame(&mut app, Vec::new());
+        let more_position = |output: &egui::FullOutput| output.shapes.iter().find_map(|shape| match &shape.shape {
+            egui::Shape::Text(text) if text.galley.text() == "More" && text.pos.x > 90.0 => Some(text.pos + text.galley.size() / 2.0), _ => None,
+        }).unwrap();
+        assert!(output.shapes.iter().any(|shape| matches!(&shape.shape,
+            egui::Shape::Text(text) if text.galley.text().starts_with("A full biography line.") && text.galley.rows.len() == 2)));
+        let position = more_position(&output);
+        let main_scroll = app.profile.scroll_id();
+        for pressed in [true, false] {
+            frame(&mut app, vec![egui::Event::PointerMoved(position), egui::Event::PointerButton {
+                pos: position, button: egui::PointerButton::Primary, pressed, modifiers: Default::default(),
+            }]);
+        }
+        assert_eq!(app.profile.tab, Tab::AboutDetails);
+        assert_ne!(app.profile.scroll_id(), main_scroll);
+        let output = frame(&mut app, Vec::new());
+        assert!(output.shapes.iter().any(|shape| matches!(&shape.shape, egui::Shape::Text(text) if text.galley.text() == "About Roblox")));
+        frame(&mut app, vec![egui::Event::Key {
+            key: egui::Key::Escape, physical_key: None, pressed: true, repeat: false, modifiers: Default::default(),
+        }]);
+        let output = frame(&mut app, Vec::new());
+        assert!(app.page == crate::Page::Profile);
+        assert_eq!(app.profile.tab, Tab::About);
+        assert_eq!(app.profile.scroll_id(), main_scroll);
+        assert!((more_position(&output).y - position.y).abs() < 1.0);
+        app.profile.tab = Tab::AboutDetails;
+        let generation = app.profile.account_generation;
+        app.account.session = Some(test_session());
+        app.poll(&ctx);
+        let mut old = snapshot(None);
+        old.components.about = Some(serde_json::from_value(serde_json::json!({"description":"Old viewer biography"})).unwrap());
+        app.profile.tx.send(Event::Header(generation, Ok(Box::new(old)))).unwrap();
+        app.poll(&ctx);
+        let output = frame(&mut app, Vec::new());
+        let labels = output.shapes.iter().filter_map(|shape| match &shape.shape { egui::Shape::Text(text) => Some(text.galley.text()), _ => None }).collect::<Vec<_>>();
+        assert!(labels.contains(&"About information is unavailable."));
+        assert!(!labels.contains(&"No bio yet."));
+        assert!(!labels.contains(&"Old viewer biography"));
+    }
+
+    #[test]
+    fn about_preserves_source_order_absence_and_noninteractive_social_targets() {
+        for width in [480.0, 700.0, 1440.0] {
+            for theme in [egui::ThemePreference::Dark, egui::ThemePreference::Light] {
+                let ctx = egui::Context::default();
+                crate::style::install(&ctx);
+                ctx.set_theme(theme);
+                let mut profile = Profile::new(true);
+                profile.open(&ctx, 1);
+                profile.component_ordering = vec![Component::About];
+                profile.tab = Tab::AboutDetails;
+                for payload in [serde_json::json!({}), serde_json::json!({
+                    "description": "A long biography with multiple lines\nA second line with Unicode 名稱.",
+                    "socialLinks": {"youtube":{"target":"Video channel"}, "facebook":{"target":"Community page"},
+                        "x":{"target":"Public handle"}, "twitch":{"target":null}, "guilded":{},
+                        "unknown":{"target":"Not a supported platform"}},
+                    "nameHistory":["EarlierName", "AnotherName"], "joinDateTime":"2012-01-01T00:00:00Z"
+                }), serde_json::json!({"socialLinks":{}, "nameHistory":[], "joinDateTime":"invalid"})] {
+                    profile.sections.about = Some(crate::diagnostics::decode(payload, PLATFORM_URL).unwrap());
+                    profile_frame(&mut profile, &ctx, width, Vec::new());
+                    let (_, output) = profile_frame(&mut profile, &ctx, width, Vec::new());
+                    let labels = output.shapes.iter().filter_map(|shape| match &shape.shape {
+                        egui::Shape::Text(text) => Some(text.galley.text()), _ => None,
+                    }).collect::<Vec<_>>();
+                    let position = |text| labels.iter().position(|label| *label == text).unwrap();
+                    assert!(position("About") < position("Social Links"));
+                    assert!(position("Social Links") < position("Previous Names"));
+                    let about = profile.sections.about.as_ref().unwrap();
+                    if about.description.is_some() {
+                        assert!(position("Facebook: Community page") < position("X: Public handle"));
+                        assert!(position("X: Public handle") < position("YouTube: Video channel"));
+                        assert!(labels.contains(&"EarlierName, AnotherName"));
+                        assert!(position("Previous Names") < position("Statistics"));
+                        assert!(labels.contains(&"Joined in 2012"));
+                        assert!(!labels.iter().any(|label| label.contains("Not a supported platform")));
+                        assert!(click_profile(&mut profile, &ctx, width, "Facebook: Community page").is_none());
+                        continue;
+                    }
+                    assert!(labels.contains(&"No bio yet."));
+                    assert!(labels.contains(&"No previous names."));
+                    assert_eq!(labels.contains(&"No social links."), about.social_links.is_none());
+                    assert!(!labels.contains(&"Statistics"));
+                }
+                profile.sections.about = None;
+                let (_, output) = profile_frame(&mut profile, &ctx, width, Vec::new());
+                assert!(!output.shapes.iter().any(|shape| matches!(&shape.shape,
+                    egui::Shape::Text(text) if text.galley.text() == "Previous Names")));
+            }
+        }
+    }
+
+    #[test]
     fn viewer_content_and_item_images_reject_old_account_results() {
         let ctx = egui::Context::default();
         let mut profile = Profile::new(true);
         profile.open(&ctx, 1);
         let generation = profile.account_generation;
         profile.component_ordering = vec![Component::About];
-        profile.sections.about = Some(About { description: Some("Old viewer biography".into()), join_date_time: None });
+        profile.sections.about = Some(serde_json::from_value(serde_json::json!({"description": "Old viewer biography"})).unwrap());
         profile.wearing.requested = true;
         profile.wearing.loading = true;
         profile.featured_requested = true;
@@ -1600,7 +1843,21 @@ mod tests {
     #[test]
     #[ignore = "uses live public Roblox ProfilePlatform, catalog, games and CDN APIs"]
     fn live_platform_content_catalog_and_images_decode_without_login() {
-        let platform = platform(None, 1).unwrap();
+        let ctx = egui::Context::default();
+        let mut profile = Profile::new(true);
+        profile.open(&ctx, 1);
+        profile.offline = false;
+        profile.load_header(&ctx);
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
+        while profile.header_loading || profile.body_loading {
+            assert!(std::time::Instant::now() < deadline, "Profile requests did not settle");
+            profile.poll(&ctx);
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        assert!(profile.header_error.is_none(), "{:?}", profile.header_error);
+        assert!(profile.body_error.is_none(), "{:?}", profile.body_error);
+        assert!(profile.header.is_some());
+        let platform = Platform { component_ordering: profile.component_ordering, components: profile.sections };
         assert!(platform.component_ordering.contains(&Component::CurrentlyWearing));
         assert!(platform.component_ordering.contains(&Component::Experiences));
         let mut references = platform.components.currently_wearing.unwrap().assets;
@@ -1628,7 +1885,7 @@ mod tests {
     #[test]
     #[ignore = "uses live public Roblox APIs"]
     fn live_platform_header_decodes_without_login() {
-        let header = platform(None, 1).unwrap().components.header.unwrap();
+        let header = platform(None, 1, true).unwrap().components.header.unwrap();
         assert_eq!(header.names.username, "Roblox");
         assert_eq!(header.names.primary_name, "Roblox");
         assert!(header.is_verified);
