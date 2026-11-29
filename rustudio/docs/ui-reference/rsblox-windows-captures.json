@@ -228,5 +228,39 @@
     },
     "profileObservation": "Both signed-out Followers PNGs show the actual public user 1 identity, portrait and available counts, an explicit Log In action, and an HTTP 429/unavailable follower count. Neither capture treats a failed count as zero nor claims an anonymously loaded social list.",
     "scope": "All 18 PNG dimensions/hashes/exits, six reference font hashes and both packages independently verified. Both new native Windows Followers startup PNGs visually inspected. Native Linux actual pointer clicks on all three counts and Escape return checked separately at desktop/narrow sizes. Direct rendering/input regressions cover nested people, scroll restoration and cached-history logout clearing; original/fallback suites each pass 69 tests with 10 intentionally ignored. Live public Profile and 19 source-reference tests pass, as do Linux/Windows/Android Clippy. No authenticated social-list/mutation E2E, interactive Windows or original Profile-platform layout parity claim. Packages contain no proprietary fonts."
+  },
+  "profilePlatformHeaderVerification": {
+    "commit": "f0894fb60c6f312ce2514359c49f1c38378d9022",
+    "run": "https://github.com/BunProject/rsblox/actions/runs/46236413621",
+    "artifact": "rsblox-windows-ui",
+    "fontModes": ["fallback", "portable-reference"],
+    "fontManifest": "reference-fonts/font-manifest.json",
+    "deployment": "version-2c6fd5e09aaf4cfa",
+    "captures": [
+      {"name":"home-desktop.png","width":1440,"height":1000,"exitCode":0,"sha256":"2717423373fb036a4ad181313b29e75ec94527899c82d96447810cec46e88263"},
+      {"name":"home-narrow.png","width":700,"height":500,"exitCode":0,"sha256":"9401f72b37689cbb56947fb4348e3fcebc25892af82a1d3eb96eecd48a466cff"},
+      {"name":"avatar-signed-out.png","width":1440,"height":1000,"exitCode":0,"sha256":"6000fa64ed58f021e47e9c131f60a41c3a5ad69903e626c0248a251c49b60fc7"},
+      {"name":"device-preferences-dark.png","width":1440,"height":1000,"exitCode":0,"sha256":"6b445588de17ed4e902acb9c38c1becbfabd5ff9fe2386f1486969981601f8be"},
+      {"name":"device-preferences-light.png","width":1440,"height":1000,"exitCode":0,"sha256":"ebd2c85924b6f7fb6a45b93ed05d400d66c57933c5cdc4a4bf4967fe1d1b3933"},
+      {"name":"device-preferences-light-narrow.png","width":700,"height":500,"exitCode":0,"sha256":"e7a4523d5d3c3779dad3f11d839925b11276cecb0ef82a5317f62d9f427f9fe4"},
+      {"name":"avatar-light.png","width":1440,"height":1000,"exitCode":0,"sha256":"b4da6d3045e1b0ae7cd5f744974cd4761fb4c99561baa3beca4bb43d3851bf84"},
+      {"name":"profile-public.png","width":1440,"height":1000,"exitCode":0,"sha256":"fa34b8c4326b76d82c463d8c582008517447dcffdcb715bf62a32468258cc5ff"},
+      {"name":"profile-followers-signed-out.png","width":700,"height":600,"exitCode":0,"sha256":"79246b108ae5c59bf5da50eed19617cd7b3bd02c86fca71edf8fed93f41a8f91"},
+      {"name":"reference-fonts/home-desktop.png","width":1440,"height":1000,"exitCode":0,"sha256":"517be59f91d4f658fb397403bb88046e422006f2363a322afb8f7e33ba890b52"},
+      {"name":"reference-fonts/home-narrow.png","width":700,"height":500,"exitCode":0,"sha256":"413b9b27103889fb54b5314365a4640b197e405ff952b7a56ca90e6579ea0252"},
+      {"name":"reference-fonts/avatar-signed-out.png","width":1440,"height":1000,"exitCode":0,"sha256":"f003301b39e91fed088c03f96892037f0f3f3153a811a126baa18acc60f7687c"},
+      {"name":"reference-fonts/device-preferences-dark.png","width":1440,"height":1000,"exitCode":0,"sha256":"f4fd2aa059abc5735020fa6ddd89170e3e54094ffafad6917af6c6b5916b728c"},
+      {"name":"reference-fonts/device-preferences-light.png","width":1440,"height":1000,"exitCode":0,"sha256":"22c904cfa76c1d17b956c62f5ee27afc6477649fa91ceaa70890d52ddeb2359e"},
+      {"name":"reference-fonts/device-preferences-light-narrow.png","width":700,"height":500,"exitCode":0,"sha256":"fb244e62bd51eb403fd87c32835f1680f45e6b3e835d1b5e59a1dbb5f5d10e63"},
+      {"name":"reference-fonts/avatar-light.png","width":1440,"height":1000,"exitCode":0,"sha256":"b125e7ad411049a668448e2dff1cb0d4f17fabd0435767345c1b9241aa042296"},
+      {"name":"reference-fonts/profile-public.png","width":1440,"height":1000,"exitCode":0,"sha256":"abf6239b787823412706365e0ed2f620c9761fa4287b11642363fc854fd624fc"},
+      {"name":"reference-fonts/profile-followers-signed-out.png","width":700,"height":600,"exitCode":0,"sha256":"a03000976ddbb21d506e13188bd41987e1f86bf67b7c2ddc4c9761e886cbf0c4"}
+    ],
+    "packageSha256": {
+      "rsblox.exe": "02ca8c10c9fdd678e4ef54e558ca41c3bdf4eac09e55a965c5b839a7f0d7f299",
+      "rsblox-android-arm64.apk": "1374abe54f7876e00130ee3fb8828db0e324fa788441f3532c9821dd91e7f71a"
+    },
+    "profileObservation": "Both public Profile and signed-out Followers PNGs in each font mode show the actual ProfilePlatform names, verified state and all three counts, rendered disabled according to the anonymous response's false enabled flags. The direct Followers route retains an explicit Log In action rather than claiming an anonymously loaded list. No count request failed in these four inspected captures.",
+    "scope": "All 18 PNG dimensions/hashes/exits, six reference font hashes and both package checksums independently verified; four Profile/Followers PNGs visually inspected. Native Linux wide/narrow rendering and actual disabled-count pointer attempts inspected separately, normal close exit 0. Original/fallback Rust suites each pass 70 tests with 11 deliberately ignored; actual anonymous ProfilePlatform header and existing public Profile contracts, 19 pinned-source tests and Linux/Windows/Android Clippy pass. This is Windows startup rendering, not Windows pointer flow, authenticated social data/mutations or original full Profile-platform/SDUI parity. Other ProfilePlatform components and actions remain pending. Packages contain no proprietary font files."
   }
 }

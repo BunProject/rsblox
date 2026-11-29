@@ -36,7 +36,7 @@ Windows／Android 建置 [46232589302](https://github.com/BunProject/rsblox/acti
 
 原版 #21 proto #46222／#46223 定義只讀 POST 與 request body，#46226／#46349 定義 User header／actions／about 的 component 請求，#35121 定義元件、動作與 social-count enabled keys。實際匿名 user 1 請求已回 HTTP 200：header 含真實三種數量、viewerRelationship，且三種計數的 enabled flag 都為 false；完整 component 請求回傳 ProfileBackground → UserProfileHeader → Actions → CurrentlyWearing → Experiences 的排序，且未回傳所要求的 About／FavoriteExperiences／Inventory 等元件。這是該次匿名服務回應，不是所有帳號、實驗或原版整頁版面的通用證明；目前已接入 header，其他元件仍未接入產品介面。
 
-Header 增量的原版／備用字型測試各 70 項通過、11 項有意略過；實際匿名 ProfilePlatform header contract 通過，19 項來源解析測試通過。Linux all-target Clippy 已通過；真實原生 Linux 1440×1000／700×600 畫面已檢查，三個 false 計數按鈕點按後維持原頁，正常關閉退出 0。新增控制項測試覆蓋 true／false／缺席 flag、未取得 header、舊帳號成功／失敗回應、Users HTTP 429 與作品回應晚於帳號切換。Windows／Android 尚待針對此 header 增量重新驗證。
+Header 增量的原版／備用字型測試各 70 項通過、11 項有意略過；實際匿名 ProfilePlatform header contract 通過，19 項來源解析測試通過。Linux all-target／Windows／Android Clippy 已通過；真實原生 Linux 1440×1000／700×600 畫面已檢查，三個 false 計數按鈕點按後維持原頁，正常關閉退出 0。新增控制項測試覆蓋 true／false／缺席 flag、未取得 header、舊帳號成功／失敗回應、Users HTTP 429 與作品回應晚於帳號切換。Windows／Android [46236413621](https://github.com/BunProject/rsblox/actions/runs/46236413621) 已通過：18 張 PNG、六個字型與兩個安裝包獨立核對；兩種字型的 Profile／Followers 共四張畫面已檢查，顯示真實 header 與停用計數。完整記錄見 `ui-reference/rsblox-windows-captures.json` 的 `profilePlatformHeaderVerification`；這仍不是登入後或 Windows 點按驗證。
 
 ### 接續補全
 
