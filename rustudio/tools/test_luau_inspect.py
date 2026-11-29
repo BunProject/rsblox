@@ -7,6 +7,10 @@ import csv
 import io
 import hashlib
 from pathlib import Path
+import json
+import subprocess
+import sys
+import tempfile
 import unittest
 import zipfile
 
@@ -30,6 +34,25 @@ class OriginalBytecodeTests(unittest.TestCase):
         self.assertTrue(self.modules[1138][1].endswith("StyleRules/CircuitRush/DarkAttribute"))
         self.assertTrue(self.modules[1146][1].endswith("StyleRules/Default/DarkAttribute"))
         self.assertTrue(self.modules[2437][1].endswith("RbxDesignFoundations/Default/Dark"))
+
+    def test_optional_fonts_extract_outside_the_source_tree(self):
+        tool = Path(__file__).resolve().parent / "prepare_assets.py"
+        expected = {
+            "BuilderSans-Regular.otf": "40a248a2229bdd7f0c8f924ef8c94356437d903ac58cf69a06217b9382e88af4",
+            "BuilderSans-Medium.otf": "9f2d5253ab8ecefddfdebaef4c578eb3d1a2985589615604982d84fcabf6221d",
+            "BuilderSans-Bold.otf": "30a9f5a26fd341c2b4a8ee1418b3061445c7c6ce8b4b2565b04480c1b1328af4",
+            "BuilderSans-ExtraBold.otf": "0837070a1713fc7647e74ec51b80ab9d4bce6af5448117c5711bc8a139f3adf0",
+            "BuilderIcons-Regular.ttf": "1124f350be399fc359e27713d8d1b295eca65c0acb32971f0bbea1baaf2df95a",
+            "BuilderIcons-Filled.ttf": "eef345e97315269009f7a2bcc426f6dc03ac09a3971cb50004bcf83e9bd5963a",
+        }
+        with tempfile.TemporaryDirectory(prefix="rsblox-portable-fonts-") as directory:
+            output = Path(directory) / "Player/.rsblox/fonts"
+            subprocess.run([sys.executable, str(tool), str(ARCHIVE), "--output", str(output)], cwd=directory, capture_output=True, check=True)
+            manifest = json.loads((output / "font-manifest.json").read_text(encoding="utf-8"))
+            self.assertEqual(manifest["fonts"], expected)
+            self.assertEqual(manifest["source"], {"archive": ARCHIVE.name})
+            for filename, expected_hash in expected.items():
+                self.assertEqual(hashlib.sha256((output / filename).read_bytes()).hexdigest(), expected_hash)
 
     def test_every_original_instruction_and_aux_boundary(self):
         for index, name, source, _, _ in self.modules:

@@ -18,6 +18,7 @@ pub fn install(ctx: &egui::Context) {
     ctx.options_mut(|options| options.input_options.max_click_duration = f64::INFINITY);
     // Reuse rustudio's MIT-licensed Tabler font as an offline fallback.
     let mut fonts = egui::FontDefinitions::default();
+    let font_dir = asset_dir();
     fonts.font_data.insert("icons".into(), std::sync::Arc::new(egui::FontData::from_static(
         include_bytes!("../upstream/assets/tabler/tabler-icons.ttf"),
     )));
@@ -28,7 +29,7 @@ pub fn install(ctx: &egui::Context) {
         ("medium", "BuilderSans-Medium.otf", FontFamily::Name("medium".into())),
         ("extra-bold", "BuilderSans-ExtraBold.otf", FontFamily::Name("extra-bold".into())),
     ] {
-        if let Ok(bytes) = std::fs::read(asset_dir().join(file)) {
+        if let Ok(bytes) = std::fs::read(font_dir.join(file)) {
             fonts.font_data.insert(key.into(), std::sync::Arc::new(egui::FontData::from_owned(bytes)));
             fonts.families.entry(family).or_default().insert(0, key.into());
         }
@@ -41,7 +42,7 @@ pub fn install(ctx: &egui::Context) {
         ("builder-icons", "BuilderIcons-Regular.ttf"),
         ("builder-icons-filled", "BuilderIcons-Filled.ttf"),
     ] {
-        let bytes = std::fs::read(asset_dir().join(file)).ok();
+        let bytes = std::fs::read(font_dir.join(file)).ok();
         ctx.data_mut(|data| data.insert_temp(egui::Id::new(family), bytes.is_some()));
         if let Some(bytes) = bytes {
             fonts.font_data.insert(family.into(), std::sync::Arc::new(egui::FontData::from_owned(bytes)));
@@ -73,8 +74,12 @@ pub fn install(ctx: &egui::Context) {
 }
 
 pub fn asset_dir() -> std::path::PathBuf {
-    std::env::var_os("RSBLOX_FONT_DIR").map(std::path::PathBuf::from)
-        .unwrap_or_else(|| std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(".rsblox/fonts"))
+    if let Some(directory) = std::env::var_os("RSBLOX_FONT_DIR") { return directory.into(); }
+    if let Ok(executable) = std::env::current_exe() {
+        let directory = executable.parent().unwrap().join(".rsblox/fonts");
+        if directory.is_dir() { return directory; }
+    }
+    std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(".rsblox/fonts")
 }
 
 pub fn bold(text: impl Into<String>, size: f32) -> RichText {

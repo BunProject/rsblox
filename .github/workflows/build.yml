@@ -51,6 +51,10 @@ jobs:
         shell: pwsh
         timeout-minutes: 4
         run: ./tools/check_windows_ui.ps1
+      - name: Capture relocated Windows UI with pinned original fonts
+        shell: pwsh
+        timeout-minutes: 5
+        run: ./tools/check_windows_ui.ps1 -ReferenceFonts
       - name: Upload native Windows UI evidence
         if: always()
         uses: actions/upload-artifact@v4

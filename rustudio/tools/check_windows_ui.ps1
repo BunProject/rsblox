@@ -1,8 +1,26 @@
+param([switch]$ReferenceFonts)
 $ErrorActionPreference = 'Stop'
 $project = Split-Path $PSScriptRoot -Parent
 $exe = Join-Path $project 'target/x86_64-pc-windows-msvc/release/rsblox.exe'
 $output = Join-Path $project 'target/windows-ui'
 New-Item -ItemType Directory -Force $output | Out-Null
+$workingDirectory = $project
+$fontMode = 'fallback'
+if ($ReferenceFonts) {
+    $portable = Join-Path ([System.IO.Path]::GetTempPath()) ('rsblox-font-check-' + [guid]::NewGuid())
+    New-Item -ItemType Directory -Force $portable | Out-Null
+    Copy-Item $exe (Join-Path $portable 'rsblox.exe')
+    $exe = Join-Path $portable 'rsblox.exe'
+    $workingDirectory = Join-Path $portable 'empty-working-directory'
+    New-Item -ItemType Directory -Force $workingDirectory | Out-Null
+    $fontDirectory = Join-Path $portable '.rsblox/fonts'
+    python (Join-Path $project 'tools/prepare_assets.py') --download-reference --output $fontDirectory
+    if ($LASTEXITCODE -ne 0) { throw 'Could not prepare the pinned reference fonts.' }
+    $output = Join-Path $output 'reference-fonts'
+    New-Item -ItemType Directory -Force $output | Out-Null
+    Copy-Item (Join-Path $fontDirectory 'font-manifest.json') $output
+    $fontMode = 'portable-reference'
+}
 $captures = @(
     @{ Name = 'home-desktop'; Arguments = @('--size', '1440x1000') },
     @{ Name = 'home-narrow'; Arguments = @('--size', '700x500') },
@@ -12,10 +30,12 @@ $results = foreach ($capture in $captures) {
     $image = Join-Path $output ($capture.Name + '.png')
     Remove-Item $image -ErrorAction SilentlyContinue
     $start = [System.Diagnostics.ProcessStartInfo]::new($exe)
-    $start.WorkingDirectory = $project
+    $start.WorkingDirectory = $workingDirectory
     $start.UseShellExecute = $false
     $start.RedirectStandardOutput = $true
     $start.RedirectStandardError = $true
+    $start.Environment['RSBLOX_FONT_DIR'] = Join-Path $output 'no-fonts'
+    if ($ReferenceFonts) { $start.Environment.Remove('RSBLOX_FONT_DIR') | Out-Null }
     foreach ($argument in ($capture.Arguments + @('--screenshot', $image))) {
         $start.ArgumentList.Add($argument)
     }
@@ -46,6 +66,7 @@ $results = foreach ($capture in $captures) {
     }
     @{
         name = $capture.Name
+        fontMode = $fontMode
         arguments = $capture.Arguments
         exitCode = $process.ExitCode
         width = $width
