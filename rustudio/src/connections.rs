@@ -129,7 +129,7 @@ impl Connections {
         self.error = None;
         let (tx, generation, ctx) = (self.tx.clone(), self.generation, ctx.clone());
         std::thread::spawn(move || {
-            let _ = tx.send((generation, Event::Act(id, action, api::act(&session, id, action))));
+            let _ = tx.send((generation, Event::Act(id, action, api::act(&session, id, action, api::FriendshipOrigin::PlayerSearch))));
             ctx.request_repaint();
         });
     }

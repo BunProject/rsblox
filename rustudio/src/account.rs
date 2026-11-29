@@ -205,7 +205,7 @@ impl RobloxSession {
             }
             let value: Value = crate::diagnostics::json(&bytes, url)?;
             if value.get("success").and_then(Value::as_bool) == Some(false) {
-                return Err("Roblox did not accept these avatar changes. Refresh and check the selected items.".into());
+                return Err("Roblox did not accept these changes. Refresh and try again.".into());
             }
             return Ok(value);
         }

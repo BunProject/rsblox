@@ -155,14 +155,14 @@ impl Action {
     }
 }
 
-pub(crate) fn act(session: &RobloxSession, id: u64, action: Action) -> Result<()> {
-    let body = match action { Action::Request => json!({"friendshipOriginSourceType": "PlayerSearch"}), _ => json!({}) };
+#[derive(Clone, Copy, serde::Serialize)]
+pub(crate) enum FriendshipOrigin { PlayerSearch, UserProfile }
+
+pub(crate) fn act(session: &RobloxSession, id: u64, action: Action, origin: FriendshipOrigin) -> Result<()> {
+    let body = match action { Action::Request => json!({"friendshipOriginSourceType": origin}), _ => json!({}) };
     let result = session.post(&action.route(id), &body)?;
     if result.get("isCaptchaRequired").and_then(Value::as_bool) == Some(true) {
-        return Err("Roblox requires verification. Open this person's Roblox profile to continue.".into());
-    }
-    if result.get("success").and_then(Value::as_bool) == Some(false) {
-        return Err("Roblox could not complete this connection request.".into());
+        return Err("Roblox requires additional verification. Complete it on roblox.com, then retry this action.".into());
     }
     Ok(())
 }
@@ -189,6 +189,8 @@ mod tests {
     use super::*;
     #[test]
     fn documented_pagination_and_official_client_mutation_routes() {
+        assert_eq!(serde_json::to_value(FriendshipOrigin::UserProfile).unwrap(), "UserProfile");
+        assert_eq!(serde_json::to_value(FriendshipOrigin::PlayerSearch).unwrap(), "PlayerSearch");
         for key in ["PageItems", "pageItems"] {
             let value = json!({key:[{"id":123}],"NextCursor":"cursor"});
             let page: FriendIds = serde_json::from_value(value).unwrap();

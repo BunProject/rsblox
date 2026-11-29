@@ -27,7 +27,7 @@ struct Platform { component_ordering: Vec<Component>, components: Components }
 
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
 enum Component {
-    UserProfileHeader, About, CurrentlyWearing, Experiences, ProfileBackground,
+    UserProfileHeader, About, Actions, CurrentlyWearing, Experiences, ProfileBackground,
     #[serde(other)] Other,
 }
 
@@ -37,8 +37,79 @@ struct Components {
     #[serde(rename = "UserProfileHeader")]
     header: Option<Header>,
     about: Option<About>,
+    actions: Option<ProfileActions>,
     currently_wearing: Option<CurrentlyWearing>,
     experiences: Option<FeaturedExperiences>,
+}
+
+#[derive(Clone, Deserialize)]
+struct ProfileActions { buttons: Vec<ActionButton>, contextual: ContextualActions }
+
+#[derive(Clone, Deserialize)]
+#[serde(untagged)]
+enum ContextualActions { Flat(Vec<ProfileAction>), Grouped(Vec<Vec<ProfileAction>>) }
+
+#[derive(Clone, Deserialize)]
+struct ActionButton { #[serde(rename = "type")] action: ProfileAction }
+
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
+enum ProfileAction {
+    AddFriend, AcceptFriendRequest, IgnoreFriendRequest, Unfriend, Block, Unblock,
+    PendingFriendRequest, CannotAddFriend, EditAvatar, EditProfile, Report, Chat,
+    Follow, Unfollow,
+    #[serde(other)] Other,
+}
+
+impl ProfileAction {
+    fn label(self) -> Option<&'static str> {
+        Some(match self {
+            Self::AddFriend | Self::CannotAddFriend => "Connect",
+            Self::AcceptFriendRequest => "Accept",
+            Self::IgnoreFriendRequest => "Ignore",
+            Self::Unfriend => "Remove connection",
+            Self::Block => "Block",
+            Self::Unblock => "Unblock",
+            Self::PendingFriendRequest => "Pending",
+            Self::EditAvatar => "Edit Avatar",
+            Self::EditProfile => "Edit Profile",
+            Self::Report => "Report",
+            Self::Chat => "Chat",
+            Self::Follow | Self::Unfollow | Self::Other => return None,
+        })
+    }
+
+    fn enabled(self) -> bool {
+        matches!(self, Self::AddFriend | Self::AcceptFriendRequest | Self::IgnoreFriendRequest
+            | Self::Unfriend | Self::Block | Self::Unblock | Self::EditAvatar)
+    }
+
+    fn notice(self) -> &'static str {
+        match self {
+            Self::AddFriend => "Connection request sent.",
+            Self::AcceptFriendRequest => "Connection request accepted.",
+            Self::IgnoreFriendRequest => "Connection request ignored.",
+            Self::Unfriend => "Connection removed.",
+            Self::Block => "User blocked.",
+            Self::Unblock => "User unblocked.",
+            _ => unreachable!(),
+        }
+    }
+
+    fn execute(self, session: &RobloxSession, user: u64) -> Result<()> {
+        let connection = match self {
+            Self::AddFriend => Some(connections_api::Action::Request),
+            Self::AcceptFriendRequest => Some(connections_api::Action::Accept),
+            Self::IgnoreFriendRequest => Some(connections_api::Action::Ignore),
+            Self::Unfriend => Some(connections_api::Action::Remove),
+            _ => None,
+        };
+        if let Some(connection) = connection {
+            return connections_api::act(session, user, connection, connections_api::FriendshipOrigin::UserProfile);
+        }
+        let route = match self { Self::Block => "block-user", Self::Unblock => "unblock-user", _ => unreachable!() };
+        session.post(&format!("https://apis.roblox.com/user-blocking-api/v1/users/{user}/{route}"), &serde_json::json!({}))?;
+        Ok(())
+    }
 }
 
 #[derive(Deserialize)]
@@ -138,7 +209,7 @@ impl Counts {
 fn platform(session: Option<&RobloxSession>, user: u64) -> Result<Platform> {
     let body = serde_json::json!({
         "profileId": user, "profileType": "User",
-        "components": [{"component": "UserProfileHeader"}, {"component": "About"},
+        "components": [{"component": "UserProfileHeader"}, {"component": "About"}, {"component": "Actions"},
             {"component": "CurrentlyWearing"}, {"component": "Experiences"}, {"component": "ProfileBackground"}],
         "includeComponentOrdering": true,
     });
@@ -192,7 +263,8 @@ pub(crate) enum Action { Back, Avatar(u64), Experience(u64), Profile(u64), Login
 
 enum Event {
     Identity(Result<Identity>),
-    Header(u64, Result<Platform>),
+    Header(u64, Result<Box<Platform>>),
+    Mutation(u64, ProfileAction, Result<()>),
     Wearing(u64, Result<Vec<Item>>),
     Featured(u64, Result<Vec<catalog::Experience>>),
     ItemImages(u64, Result<Vec<(crate::avatar_api::ImageKey, egui::ColorImage)>>),
@@ -210,6 +282,10 @@ pub(crate) struct Profile {
     header_loading: bool,
     header_requested: bool,
     header_error: Option<String>,
+    writing: Option<ProfileAction>,
+    confirm: Option<ProfileAction>,
+    action_notice: Option<String>,
+    action_error: Option<String>,
     account_generation: u64,
     component_ordering: Vec<Component>,
     sections: Components,
@@ -254,6 +330,7 @@ impl Profile {
             scroll_namespace: egui::Id::new(uuid::Uuid::new_v4()),
             user: None, identity: None, header: None, header_loading: false, header_requested: false,
             header_error: None, account_generation: 0, portrait: None,
+            writing: None, confirm: None, action_notice: None, action_error: None,
             component_ordering: Vec::new(), sections: Components::default(), wearing: Wearing::default(),
             featured: catalog::Feed::new(offline), featured_requested: false, featured_loading: false, featured_error: None,
             item_images: HashMap::new(), item_images_requested: std::collections::HashSet::new(),
@@ -288,7 +365,7 @@ impl Profile {
     }
 
     pub fn busy(&self) -> bool {
-        self.wearing.loading || self.featured_loading || self.featured.pending_images > 0 || self.item_images_loading > 0 || self.people_loading || self.people_images_loading > 0 || self.loading || self.header_loading || self.portrait_loading || self.creations_loading || self.creations.pending_images > 0
+        self.writing.is_some() || self.wearing.loading || self.featured_loading || self.featured.pending_images > 0 || self.item_images_loading > 0 || self.people_loading || self.people_images_loading > 0 || self.loading || self.header_loading || self.portrait_loading || self.creations_loading || self.creations.pending_images > 0
     }
 
     pub fn user_id(&self) -> Option<u64> { self.user }
@@ -313,6 +390,10 @@ impl Profile {
         self.account_generation += 1;
         self.header = None;
         self.header_error = None;
+        self.writing = None;
+        self.confirm = None;
+        self.action_notice = None;
+        self.action_error = None;
         self.component_ordering.clear();
         self.sections = Components::default();
         self.wearing = Wearing::default();
@@ -360,9 +441,94 @@ impl Profile {
         self.header_loading = true;
         let (tx, ctx, generation, session) = (self.tx.clone(), ctx.clone(), self.account_generation, self.session.clone());
         std::thread::spawn(move || {
-            let _ = tx.send(Event::Header(generation, platform(session.as_deref(), user)));
+            let _ = tx.send(Event::Header(generation, platform(session.as_deref(), user).map(Box::new)));
             ctx.request_repaint();
         });
+    }
+
+    pub fn close_dialog(&mut self) -> bool { self.confirm.take().is_some() }
+
+    fn mutate(&mut self, ctx: &egui::Context, action: ProfileAction) {
+        let session = self.session.clone().unwrap();
+        let user = self.user.unwrap();
+        self.writing = Some(action);
+        self.action_notice = None;
+        self.action_error = None;
+        let (tx, ctx, generation) = (self.tx.clone(), ctx.clone(), self.account_generation);
+        std::thread::spawn(move || {
+            let _ = tx.send(Event::Mutation(generation, action, action.execute(&session, user)));
+            ctx.request_repaint();
+        });
+    }
+
+    fn select_action(&mut self, ctx: &egui::Context, action: ProfileAction) -> Option<Action> {
+        if self.session.is_none() { return Some(Action::Login); }
+        if action == ProfileAction::EditAvatar { return Some(Action::Avatar(self.user.unwrap())); }
+        if action == ProfileAction::Block { self.confirm = Some(action); return None; }
+        self.mutate(ctx, action);
+        None
+    }
+
+    fn show_actions(&mut self, ui: &mut egui::Ui) -> Option<Action> {
+        let actions = self.sections.actions.as_ref().unwrap().clone();
+        let mut selected = None;
+        let enabled = !self.offline && self.writing.is_none();
+        ui.horizontal_wrapped(|ui| {
+            for button in actions.buttons {
+                let Some(label) = button.action.label() else { continue; };
+                let control = match button.action {
+                    ProfileAction::AddFriend | ProfileAction::AcceptFriendRequest => egui::Button::new(RichText::new(label).color(style::TEXT)).fill(style::BLUE),
+                    _ => egui::Button::new(label),
+                };
+                if ui.add_enabled(enabled && button.action.enabled(), control.min_size(Vec2::new(120.0, 36.0))).clicked() {
+                    selected = Some(button.action);
+                }
+            }
+            let groups: Vec<Vec<_>> = match actions.contextual {
+                ContextualActions::Flat(actions) => vec![actions], ContextualActions::Grouped(groups) => groups,
+            }.into_iter()
+                .map(|group| group.into_iter().filter(|action| action.label().is_some()).collect::<Vec<_>>())
+                .filter(|group| !group.is_empty()).collect();
+            if !groups.is_empty() {
+                let more = style::icon_button(ui, "more", "More actions");
+                more.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, ui.is_enabled(), "More actions"));
+                egui::Popup::menu(&more).show(|ui| {
+                    for (index, group) in groups.iter().enumerate() {
+                        if index > 0 { ui.separator(); }
+                        for action in group {
+                            if ui.add_enabled(enabled && action.enabled(), egui::Button::new(action.label().unwrap())).clicked() {
+                                selected = Some(*action);
+                                ui.close();
+                            }
+                        }
+                    }
+                });
+            }
+            if self.writing.is_some() { ui.spinner(); }
+        });
+        selected.and_then(|action| self.select_action(ui.ctx(), action))
+    }
+
+    fn show_confirmation(&mut self, ctx: &egui::Context) {
+        let Some(action) = self.confirm else { return; };
+        let name = self.header.as_ref().map(|header| header.names.primary_name.as_str())
+            .or_else(|| self.identity.as_ref().map(|identity| identity.display_name.as_str())).unwrap_or("this user");
+        let mut confirmed = false;
+        let mut canceled = false;
+        let modal = egui::Modal::new(self.scroll_namespace.with("action-confirmation")).show(ctx, |ui| {
+            ui.set_max_width(360.0);
+            ui.label(style::bold(format!("Block {name}?"), 22.0));
+            ui.horizontal(|ui| {
+                confirmed = ui.button("Block").clicked();
+                canceled = ui.button("Cancel").clicked();
+            });
+        });
+        if confirmed {
+            self.confirm = None;
+            self.mutate(ctx, action);
+            return;
+        }
+        if canceled || modal.should_close() { self.confirm = None; }
     }
 
     fn load_wearing(&mut self, ctx: &egui::Context) {
@@ -457,6 +623,18 @@ impl Profile {
                             if self.header.is_none() { self.header_error = Some("Profile information is unavailable.".into()); }
                         }
                         Err(error) => self.header_error = Some(error),
+                    }
+                }
+                Event::Mutation(generation, action, result) => {
+                    if generation != self.account_generation { continue; }
+                    self.writing = None;
+                    match result {
+                        Ok(()) => {
+                            self.reset_people();
+                            self.load_header(ctx);
+                            self.action_notice = Some(action.notice().into());
+                        }
+                        Err(error) => self.action_error = Some(error),
                     }
                 }
                 Event::Wearing(generation, result) => {
@@ -631,7 +809,8 @@ impl Profile {
                 let label = match session.is_some_and(|session| session.profile.id == user) {
                     true => "Edit Avatar", false => "View Avatar",
                 };
-                if ui.button(label).clicked() { action = Some(Action::Avatar(user)); }
+                let in_actions = self.tab == Tab::About && self.component_ordering.contains(&Component::Actions) && self.sections.actions.as_ref().is_some_and(|actions| actions.buttons.iter().any(|button| button.action == ProfileAction::EditAvatar));
+                if (label != "Edit Avatar" || !in_actions) && ui.button(label).clicked() { action = Some(Action::Avatar(user)); }
             });
         });
         if let Some(list) = social { self.open_social(list); }
@@ -756,7 +935,7 @@ impl Profile {
         let mut action = None;
         ui.horizontal(|ui| {
             if ui.button("‹ Back").clicked() { action = Some(Action::Back); }
-            if ui.add_enabled(!self.offline && !self.loading, egui::Button::new("Refresh")).clicked() {
+            if ui.add_enabled(!self.offline && !self.loading && self.writing.is_none(), egui::Button::new("Refresh")).clicked() {
                 match self.tab {
                     Tab::People(_) => self.reset_people(),
                     _ => if let Some(user) = self.user { self.open(ui.ctx(), user); },
@@ -769,8 +948,10 @@ impl Profile {
         for error in &self.errors { ui.colored_label(ui.visuals().error_fg_color, error); }
         if let Some(error) = &self.header_error {
             ui.colored_label(ui.visuals().error_fg_color, error);
-            if ui.add_enabled(!self.offline, egui::Button::new("Retry profile")).clicked() { self.load_header(ui.ctx()); }
+            if ui.add_enabled(!self.offline && self.writing.is_none(), egui::Button::new("Retry profile")).clicked() { self.load_header(ui.ctx()); }
         }
+        if let Some(notice) = &self.action_notice { ui.label(notice); }
+        if let Some(error) = &self.action_error { ui.colored_label(ui.visuals().error_fg_color, error); }
         let tab = self.tab;
         if self.identity.as_ref().is_some_and(|identity| identity.is_banned) {
             return self.show_header(ui, session).or(action);
@@ -785,6 +966,9 @@ impl Profile {
             match component {
                 Component::UserProfileHeader => {
                     action = self.show_header(ui, session).or(action);
+                }
+                Component::Actions if self.sections.actions.is_some() => {
+                    action = self.show_actions(ui).or(action);
                 }
                 Component::About if self.sections.about.is_some() => {
                     let about = self.sections.about.as_ref().unwrap();
@@ -807,6 +991,7 @@ impl Profile {
             }
             ui.add_space(24.0);
         }
+        self.show_confirmation(ui.ctx());
         action
     }
 }
@@ -838,11 +1023,12 @@ mod tests {
 
     fn profile_frame(profile: &mut Profile, ctx: &egui::Context, width: f32, events: Vec<egui::Event>) -> (Option<Action>, egui::FullOutput) {
         let mut action = None;
+        let session = profile.session.clone();
         let mut output = ctx.run_ui(egui::RawInput {
             screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, Vec2::new(width, 1000.0))),
             events,
             ..Default::default()
-        }, |ui| { action = profile.show(ui, None); });
+        }, |ui| { action = profile.show(ui, session.as_ref()); });
         assert!(output.platform_output.commands.iter().all(|command| !matches!(command, egui::OutputCommand::OpenUrl(_))));
         output.textures_delta.clear();
         (action, output)
@@ -851,7 +1037,7 @@ mod tests {
     fn click_profile(profile: &mut Profile, ctx: &egui::Context, width: f32, label: &str) -> Option<Action> {
         let (_, output) = profile_frame(profile, ctx, width, Vec::new());
         let position = output.shapes.iter().find_map(|shape| match &shape.shape {
-            egui::Shape::Text(text) if text.galley.text() == label => Some(text.pos + text.galley.size() / 2.0),
+            egui::Shape::Text(text) if text.galley.text() == label || (label == "More actions" && matches!(text.galley.text(), "\u{f131}" | "\u{ea95}")) => Some(text.pos + text.galley.size() / 2.0),
             _ => None,
         }).unwrap_or_else(|| panic!("Missing profile control: {label}"));
         let events = |pressed| vec![egui::Event::PointerMoved(position), egui::Event::PointerButton {
@@ -1019,7 +1205,7 @@ mod tests {
         profile.open(&ctx, 1);
         let previous = profile.tx.clone();
         profile.open(&ctx, 156);
-        assert!(previous.send(Event::Header(0, Ok(snapshot(Some(header(Some(true))))))).is_err());
+        assert!(previous.send(Event::Header(0, Ok(Box::new(snapshot(Some(header(Some(true)))))))).is_err());
         profile.poll(&ctx);
         assert_eq!(profile.user, Some(156));
         assert!(profile.header.is_none());
@@ -1108,7 +1294,7 @@ mod tests {
         assert!(profile.header.is_none());
         assert!(!profile.header_requested);
         profile.header_loading = true;
-        profile.tx.send(Event::Header(generation, Ok(snapshot(Some(header(Some(true))))))).unwrap();
+        profile.tx.send(Event::Header(generation, Ok(Box::new(snapshot(Some(header(Some(true)))))))).unwrap();
         profile.tx.send(Event::Header(generation, Err("Old account error".into()))).unwrap();
         profile.poll(&ctx);
         assert!(profile.header.is_none());
@@ -1116,7 +1302,7 @@ mod tests {
         assert!(profile.header_loading);
         let mut current = header(Some(false));
         current.names.primary_name = "Viewer-specific name".into();
-        profile.tx.send(Event::Header(profile.account_generation, Ok(snapshot(Some(current))))).unwrap();
+        profile.tx.send(Event::Header(profile.account_generation, Ok(Box::new(snapshot(Some(current)))))).unwrap();
         profile.poll(&ctx);
         assert!(!profile.header_loading);
         let (_, output) = profile_frame(&mut profile, &ctx, 700.0, Vec::new());
@@ -1135,7 +1321,7 @@ mod tests {
         }))).unwrap();
         profile.sync_session(None);
         assert!(profile.header.is_none());
-        profile.tx.send(Event::Header(profile.account_generation, Ok(snapshot(None)))).unwrap();
+        profile.tx.send(Event::Header(profile.account_generation, Ok(Box::new(snapshot(None))))).unwrap();
         profile.poll(&ctx);
         assert_eq!(profile.header_error.as_deref(), Some("Profile information is unavailable."));
         assert_eq!(profile.creations.games[0].creator, "Roblox");
@@ -1155,7 +1341,7 @@ mod tests {
                 platform.components.about = Some(About { description: Some("Biography from ProfilePlatform".into()), join_date_time: Some("2006-02-27T21:06:40.3Z".into()) });
                 platform.components.currently_wearing = Some(CurrentlyWearing { assets: vec![ItemRef { asset_id: 607702162, item_type: ItemType::Asset }] });
                 platform.components.experiences = Some(FeaturedExperiences { experiences: vec![UniverseRef { universe_id: 1686885941 }] });
-                profile.tx.send(Event::Header(0, Ok(platform))).unwrap();
+                profile.tx.send(Event::Header(0, Ok(Box::new(platform)))).unwrap();
                 profile.poll(&ctx);
                 profile.wearing.requested = true;
                 profile.wearing.items = serde_json::from_value(serde_json::json!([
@@ -1251,6 +1437,153 @@ mod tests {
     }
 
     #[test]
+    fn service_actions_preserve_order_and_offer_login_without_claiming_success() {
+        for width in [480.0, 700.0, 1440.0] {
+            let ctx = egui::Context::default();
+            crate::style::install(&ctx);
+            let mut profile = Profile::new(false);
+            profile.user = Some(1);
+            profile.header = Some(header(Some(false)));
+            profile.component_ordering = vec![Component::UserProfileHeader, Component::Actions];
+            profile.sections.actions = Some(crate::diagnostics::decode(serde_json::json!({
+                "buttons":[{"type":"AddFriend"},{"type":"PendingFriendRequest"},{"type":"CannotAddFriend"},{"type":"UnknownFutureAction"}],
+                "contextual":["Follow","Unfollow","Block","Report"]
+            }), PLATFORM_URL).unwrap());
+            profile_frame(&mut profile, &ctx, width, Vec::new());
+            let (_, output) = profile_frame(&mut profile, &ctx, width, Vec::new());
+            let labels: Vec<_> = output.shapes.iter().filter_map(|shape| match &shape.shape {
+                egui::Shape::Text(text) => Some(text.galley.text()), _ => None,
+            }).collect();
+            assert!(labels.contains(&"Pending"));
+            assert!(!labels.contains(&"Follow") && !labels.contains(&"Unfollow"));
+            assert!(matches!(click_profile(&mut profile, &ctx, width, "Connect"), Some(Action::Login)));
+            assert!(profile.writing.is_none() && profile.action_notice.is_none());
+            assert!(click_profile(&mut profile, &ctx, width, "Pending").is_none());
+            click_profile(&mut profile, &ctx, width, "More actions");
+            assert!(matches!(click_profile(&mut profile, &ctx, width, "Block"), Some(Action::Login)));
+            assert!(profile.confirm.is_none() && profile.writing.is_none());
+            profile.writing = Some(ProfileAction::AddFriend);
+            assert!(click_profile(&mut profile, &ctx, width, "Connect").is_none());
+            assert!(click_profile(&mut profile, &ctx, width, "Refresh").is_none());
+            assert_eq!(profile.writing, Some(ProfileAction::AddFriend));
+            assert!(profile.action_notice.is_none());
+        }
+    }
+
+    #[test]
+    fn own_avatar_action_is_not_duplicated_or_lost_in_profile_drilldowns() {
+        let ctx = egui::Context::default();
+        crate::style::install(&ctx);
+        let mut profile = Profile::new(false);
+        profile.user = Some(7);
+        profile.sync_session(Some(test_session()));
+        let mut own_header = header(Some(false));
+        own_header.user_id = 7;
+        own_header.names = Names { primary_name: "Test".into(), username: "test".into() };
+        profile.header = Some(own_header);
+        profile.component_ordering = vec![Component::UserProfileHeader, Component::Actions];
+        profile.sections.actions = Some(serde_json::from_value(serde_json::json!({"buttons":[{"type":"EditAvatar"}],"contextual":[]})).unwrap());
+        profile.creations_requested = true;
+        profile.people_requested = true;
+        for tab in [Tab::About, Tab::Creations, Tab::People(SocialList::Following)] {
+            profile.tab = tab;
+            profile_frame(&mut profile, &ctx, 700.0, Vec::new());
+            let (_, output) = profile_frame(&mut profile, &ctx, 700.0, Vec::new());
+            assert_eq!(output.shapes.iter().filter(|shape| matches!(&shape.shape, egui::Shape::Text(text) if text.galley.text() == "Edit Avatar")).count(), 1);
+            assert!(matches!(click_profile(&mut profile, &ctx, 700.0, "Edit Avatar"), Some(Action::Avatar(7))));
+            assert!(profile.writing.is_none());
+        }
+        profile.tab = Tab::About;
+        profile.component_ordering.clear();
+        profile_frame(&mut profile, &ctx, 700.0, Vec::new());
+        assert!(matches!(click_profile(&mut profile, &ctx, 700.0, "Edit Avatar"), Some(Action::Avatar(7))));
+    }
+
+    #[test]
+    fn block_confirmation_cancel_and_escape_never_send_a_mutation() {
+        let ctx = egui::Context::default();
+        crate::style::install(&ctx);
+        let mut profile = Profile::new(false);
+        profile.user = Some(1);
+        profile.sync_session(Some(test_session()));
+        profile.header = Some(header(Some(false)));
+        profile.component_ordering = vec![Component::Actions];
+        profile.sections.actions = Some(serde_json::from_value(serde_json::json!({"buttons":[],"contextual":[["Block","Report"]]})).unwrap());
+        profile_frame(&mut profile, &ctx, 700.0, Vec::new());
+        click_profile(&mut profile, &ctx, 700.0, "More actions");
+        click_profile(&mut profile, &ctx, 700.0, "Block");
+        assert_eq!(profile.confirm, Some(ProfileAction::Block));
+        assert!(profile.writing.is_none() && profile.action_notice.is_none());
+        click_profile(&mut profile, &ctx, 700.0, "Cancel");
+        assert!(profile.confirm.is_none() && profile.writing.is_none());
+        profile.select_action(&ctx, ProfileAction::Block);
+        assert!(profile.close_dialog());
+        assert!(!profile.close_dialog());
+        assert!(profile.writing.is_none() && profile.action_notice.is_none());
+        profile.select_action(&ctx, ProfileAction::Block);
+        profile.sync_session(None);
+        assert!(profile.confirm.is_none() && profile.writing.is_none());
+    }
+
+    #[test]
+    fn escape_closes_profile_confirmation_before_leaving_the_profile() {
+        let ctx = egui::Context::default();
+        let mut app = crate::ClientApp::new(&ctx, crate::LaunchOptions { offline: true, ..Default::default() });
+        app.go(crate::Page::Connections);
+        app.open_profile(&ctx, 1);
+        app.profile.identity = Some(identity());
+        app.profile.confirm = Some(ProfileAction::Block);
+        let frame = |app: &mut crate::ClientApp, events| {
+            let mut output = ctx.run_ui(egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, Vec2::new(700.0, 600.0))),
+                events, ..Default::default()
+            }, |ui| app.render(ui));
+            output.textures_delta.clear();
+        };
+        frame(&mut app, Vec::new());
+        let escape = |pressed| vec![egui::Event::Key {
+            key: egui::Key::Escape, physical_key: None, pressed, repeat: false, modifiers: Default::default(),
+        }];
+        frame(&mut app, escape(true));
+        assert!(app.page == crate::Page::Profile);
+        assert!(app.profile.confirm.is_none() && app.profile.writing.is_none());
+        frame(&mut app, escape(false));
+        frame(&mut app, escape(true));
+        assert!(app.page == crate::Page::Connections);
+    }
+
+    #[test]
+    fn mutation_results_never_outlive_their_viewer_or_report_early_success() {
+        let ctx = egui::Context::default();
+        let mut profile = Profile::new(true);
+        profile.open(&ctx, 1);
+        profile.writing = Some(ProfileAction::AddFriend);
+        profile.confirm = Some(ProfileAction::Block);
+        let generation = profile.account_generation;
+        assert!(profile.action_notice.is_none());
+        profile.sync_session(Some(test_session()));
+        for result in [Ok(()), Err("Old mutation failure".into())] {
+            profile.tx.send(Event::Mutation(generation, ProfileAction::AddFriend, result)).unwrap();
+        }
+        profile.poll(&ctx);
+        assert!(profile.confirm.is_none() && profile.writing.is_none());
+        assert!(profile.action_error.is_none() && profile.action_notice.is_none());
+        profile.writing = Some(ProfileAction::AddFriend);
+        profile.tx.send(Event::Mutation(profile.account_generation, ProfileAction::AddFriend, Err("Roblox rejected this request (HTTP 429).".into()))).unwrap();
+        profile.poll(&ctx);
+        assert!(profile.writing.is_none() && profile.action_notice.is_none());
+        assert_eq!(profile.action_error.as_deref(), Some("Roblox rejected this request (HTTP 429)."));
+        profile.action_error = None;
+        profile.writing = Some(ProfileAction::AcceptFriendRequest);
+        profile.tx.send(Event::Mutation(profile.account_generation, ProfileAction::AcceptFriendRequest, Ok(()))).unwrap();
+        profile.poll(&ctx);
+        assert!(profile.writing.is_none() && profile.action_error.is_none());
+        assert_eq!(profile.action_notice.as_deref(), Some("Connection request accepted."));
+        profile.sync_session(None);
+        assert!(profile.action_notice.is_none());
+    }
+
+    #[test]
     fn wearing_sort_matches_original_sale_price_and_numeric_id_rules() {
         let item = |id, is_off_sale, price, lowest_resale_price| Item {
             id, item_type: ItemType::Asset, name: "Item".into(), is_off_sale, price, lowest_resale_price,
@@ -1272,6 +1605,9 @@ mod tests {
         assert!(platform.component_ordering.contains(&Component::Experiences));
         let mut references = platform.components.currently_wearing.unwrap().assets;
         assert!(!references.is_empty());
+        let actions = platform.components.actions.unwrap();
+        assert!(platform.component_ordering.contains(&Component::Actions));
+        assert!(actions.buttons.iter().any(|button| button.action == ProfileAction::AddFriend));
         references.push(ItemRef { asset_id: 311, item_type: ItemType::Bundle });
         let items = wearing_items(None, &references).unwrap();
         assert!(!items.is_empty());

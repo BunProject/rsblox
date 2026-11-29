@@ -302,7 +302,8 @@ impl ClientApp {
         if ctx.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::Escape)) {
             self.search_suggestions.close();
             ctx.memory_mut(|memory| memory.surrender_focus(egui::Id::new("experience-search")));
-            if self.dialog.is_none() && !self.account.open {
+            let closed_profile_dialog = self.page == Page::Profile && self.profile.close_dialog();
+            if self.dialog.is_none() && !self.account.open && !closed_profile_dialog {
                 match self.page {
                     Page::Experience => self.page = self.detail_return,
                     Page::Profile => self.back_profile(),
