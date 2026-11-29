@@ -24,6 +24,16 @@
 本輪已接上登入 session 的實際 API 路徑，沒有建立替代資料。原版／備用字型測試各 69 項通過、10 項有意略過；其中連續人物瀏覽、真實指標點按、返回捲動位置、列表順序／去重、過期回應與帳號資料清除均有回歸測試。原生 Linux 寬／窄視窗已操作並檢查三種列表登入提示與 Escape 返回。匿名實際請求回傳 friends/find 403、followers／followings 401，因此這些啟動畫面不算登入後成功讀取的證據。
 Windows／Android 建置 [46232589302](https://github.com/BunProject/rsblox/actions/runs/46232589302) 已通過，18 張 Windows PNG 尺寸／雜湊／退出狀態、六個原版字型雜湊與兩個安裝包已獨立核對。兩種字型的窄版 Followers 畫面均已檢查：顯示登入入口，同時如實呈現 followers 數量的 HTTP 429。這些是 Windows 啟動畫面證據，不是 Windows 點按流程或登入後社交列表的驗證。
 
+### 當前接續：原版 ProfilePlatform 資料、元件與操作條件
+
+- [ ] 串接原版 `POST apis.roblox.com/profile-platform-api/v1/profiles/get`，依 `componentOrdering` 和實際回傳元件補齊主內容，不用固定區塊冒充所有原版狀態。
+- [ ] 對照原版社交計數 Chip 的條件與資料，接上 `isFriendsCountEnabled`／`isFollowersCountEnabled`／`isFollowingsCountEnabled`，不把有數量誤當成可操作。
+- [ ] 依原版與服務共同允許的 Actions／contextual 操作接上真實行為、登入入口、不可用與確認狀態；不把單一 compiled flag 或服務 action 字串當成所有執行變體的證明。
+- [ ] 納入實際 CurrentlyWearing／Experiences／ProfileBackground 等資料；缺席元件與隱私限制不改成假內容或「空資料成功」。
+- [ ] 把整份 ProfilePlatform 回應當成檢視者相關資料處理，切換帳號時清除並丟棄舊回應，同時保留人物導覽與自己的 Avatar 草稿隔離。
+
+原版 #21 proto #46222／#46223 定義只讀 POST 與 request body，#46226／#46349 定義 User header／actions／about 的 component 請求，#35121 定義元件、動作與 social-count enabled keys。實際匿名 user 1 請求已回 HTTP 200：header 含真實三種數量、viewerRelationship，且三種計數的 enabled flag 都為 false；完整 component 請求回傳 ProfileBackground → UserProfileHeader → Actions → CurrentlyWearing → Experiences 的排序，且未回傳所要求的 About／FavoriteExperiences／Inventory 等元件。這是該次匿名服務回應，不是所有帳號、實驗或原版整頁版面的通用證明；目前尚未接入產品介面。
+
 ### 接續補全
 
 - [ ] 連接請求、接受／忽略／移除、追蹤、封鎖及檢舉，逐項遵循原版條件與操作確認。
