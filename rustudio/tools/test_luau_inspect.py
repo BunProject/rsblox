@@ -217,6 +217,10 @@ class OriginalBytecodeTests(unittest.TestCase):
                                 [describe(bundled[49055], instruction) for instruction in instructions(bundled[49055])]))
         for field in ("searchQuery", "canonicalTitle", "universeId"):
             self.assertIn(field, bundled[49025].constants)
+        renderer = [describe(bundled[49393], instruction) for instruction in instructions(bundled[49393])]
+        for property_name in ("TextColor3", "PlaceholderColor3"):
+            assignment = renderer.index(f"R8['{property_name}'] = R9")
+            self.assertEqual(renderer[assignment - 1], "R9 = R1['Color']")
 
     def test_global_search_request_and_game_schema_follow_original(self):
         deferred, _ = parse(self.modules[22][2])

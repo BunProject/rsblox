@@ -167,9 +167,13 @@ impl Suggestions {
         }
         let input = Rect::from_min_max(Pos2::new(bar.left() + 42.0, bar.top() + 3.0),
             Pos2::new(bar.right() - match draft.is_empty() { true => 9.0, false => 28.0 }, bar.bottom() - 3.0));
-        let response = ui.put(input, egui::TextEdit::singleline(draft).id(input_id)
-            .hint_text(egui::RichText::new("Search experiences").color(TEXT)).text_color(TEXT).font(FontId::proportional(20.16))
-            .margin(egui::Margin::ZERO).frame(egui::Frame::NONE));
+        let response = ui.scope_builder(egui::UiBuilder::new().max_rect(input), |ui| {
+            ui.visuals_mut().weak_text_color = Some(TEXT);
+            ui.put(input, egui::TextEdit::singleline(draft).id(input_id)
+                .hint_text(egui::RichText::new("Search experiences").font(FontId::proportional(20.16)))
+                .text_color(TEXT).font(FontId::proportional(20.16))
+                .margin(egui::Margin::ZERO).frame(egui::Frame::NONE))
+        }).inner;
         if focus_requested { response.request_focus(); }
         if response.gained_focus() || focus_requested { self.open = true; }
         if response.changed() { self.selected = None; }
@@ -279,6 +283,22 @@ mod tests {
             {"type":1,"searchQuery":"Blox Fruits","universeId":0,"canonicalTitle":null},
             {"type":0,"searchQuery":null,"universeId":"994732206","canonicalTitle":"Blox Fruits"}
         ])).unwrap()
+    }
+
+    #[test]
+    fn empty_field_uses_the_same_source_font_and_color_as_entered_text() {
+        let ctx = egui::Context::default();
+        crate::style::install(&ctx);
+        let mut suggestions = Suggestions::default();
+        let mut draft = String::new();
+        let (_, output) = frame(&mut suggestions, &ctx, &mut draft, vec![]);
+        let placeholder = output.shapes.iter().find_map(|shape| match &shape.shape {
+            egui::Shape::Text(text) if text.galley.text() == "Search experiences" => Some(text),
+            _ => None,
+        }).unwrap();
+        assert_eq!(placeholder.galley.job.sections[0].format.font_id.size, 20.16);
+        assert_eq!(placeholder.galley.job.sections[0].format.color, TEXT);
+        assert_ne!(ctx.global_style().visuals.weak_text_color, Some(TEXT));
     }
 
     #[test]
