@@ -44,7 +44,7 @@ Windows／Android 建置 [46232589302](https://github.com/BunProject/rsblox/acti
 - [x] 對照原版兩行 biography 預覽、More → 站內 About 詳情頁；Back／Escape 先回主內容並還原捲動。詳情依序顯示 description、社交目標、名稱歷史與可用加入年份，實際控制項覆蓋缺席／空資料及帳號切換；社交目標沿用原版空 callback 的唯讀語意，不假造外部連結操作。
 - [x] 接上原版 essential／supplementary 兩階段請求並合併已提供元件；補充請求失敗不清掉成功 header／穿戴，具備獨立載入、錯誤與 Retry details，過期回應同樣丟棄。
 - [ ] 以已授權帳號驗證非空 About、社交目標與名稱歷史的服務資料／原生畫面；品牌圖示、rich text、正確本地化和 active sheet／new-header 變體仍待補全。
-- [ ] 非空 ProfileBackground 的原版 wrapper、About 社交連結／名稱歷史、商品 inspect／buy 條件與操作。
+- [ ] 非空 ProfileBackground 的原版 wrapper、About 剩餘政策／呈現變體、商品 inspect／buy 條件與操作。
 - [x] 把整份 ProfilePlatform 回應當成檢視者相關資料處理，切換帳號時清除並丟棄舊回應，同時保留人物導覽與自己的 Avatar 草稿隔離。
 - [x] 已接入的 header 採帳號 generation，切換 session 立即清除名字／計數／錯誤／請求狀態；歷史 Profile 同樣清除。公開 Users 請求失敗不再遮掉已成功載入的 ProfilePlatform header 與 Avatar／作品導覽。
 
@@ -56,7 +56,9 @@ Header 增量的原版／備用字型測試各 70 項通過、11 項有意略過
 
 Actions 增量目前的原版／備用字型測試各 78 項通過、12 項有意略過；3 項實際公開 Profile contract、19 項原版來源解析測試，以及 Linux all-target／Windows／Android Clippy 通過。原生 Linux 1440×1000／700×600 實際點按確認 Connect／Block 在訪客狀態開啟登入視窗，選單的 Report 停用，Escape 關閉選單後仍在 Profile；七張畫面已檢查，正常關閉退出 0。更多操作原先使用的文字省略號在原版字型缺字，已改用既有 Builder／Tabler 圖示並重跑驗證。Block 確認／取消、自己的 Avatar 入口與舊帳號寫入回應由真實控制項／狀態回歸覆蓋，尚未以已授權帳號向服務執行寫入；Windows／Android [46271749184](https://github.com/BunProject/rsblox/actions/runs/46271749184) 已通過；22 張 Windows PNG、六個字型與兩個不含專有字型的安裝包獨立核對，八張 Profile／Followers 圖片已檢查。兩種字型的 dark 寬版成功載入真實穿戴，其餘四張主內容圖如實顯示 catalog HTTP 429 與 Retry items，兩張 Followers 為登入狀態。這仍不是 Windows 點按或登入後寫入驗證，完整記錄為 profileActionsVerification。
 
-About 增量的原版／備用字型測試各 81 項通過、12 項有意略過，三項實際公開 contract 與跨平台 Clippy／原生 build 通過。實測發現 onlyEssentialComponents=false 不是完整回應，單獨取代初始請求會丟失 header；已改為原版兩階段合併，且真實公開 contract 直接測非同步 loader。原生寬／窄版 Profile／登入入口已重跑並正常退出0；匿名 users1／156 未提供 About，沒有向產品畫面注入資料，故這些圖片不算 About 詳情端到端驗證。當前採 #491 的 legacy 詳情頁基線，不宣稱已確認使用者的實際 sheet 實驗；此增量 Windows 產物待驗證。
+About 增量的原版／備用字型測試各 81 項通過、12 項有意略過，三項實際公開 contract 與跨平台 Clippy／原生 build 通過。實測發現 onlyEssentialComponents=false 不是完整回應，單獨取代初始請求會丟失 header；已改為原版兩階段合併，且真實公開 contract 直接測非同步 loader。原生寬／窄版 Profile／登入入口已重跑並正常退出0；匿名 users1／156 未提供 About，沒有向產品畫面注入資料，故這些圖片不算 About 詳情端到端驗證。當前採 #491 的 legacy 詳情頁基線，不宣稱已確認使用者的實際 sheet 實驗；Windows／Android [46274819191](https://github.com/BunProject/rsblox/actions/runs/46274819191) 已成功，對應 dbef405；22 張 PNG、六個字型、兩個無專有字型的安裝包及七張 Linux 圖片已獨立核對。八張 Profile／Followers Windows 圖片已檢查：備用字型 dark 寬版載入真實穿戴，其餘五張主內容圖為 catalog HTTP 429／Retry items，兩張 Followers 為登入入口；皆未提供非空 About。完整記錄為 profileAboutVerification，並不代表 Windows 點按或 About 服務詳情已驗證。
+
+補充重試現在只重取 supplementary partition，不清除已成功的 header／數量、服務排序與穿戴，也不重送 essential 請求。三項真實公開 contract 已重跑，其中內容 contract 檢查實際重試前後保留上述資料；原版／備用字型仍各81項通過、12項有意略過，跨平台 Clippy 通過。此後續修正尚不在 dbef405 的 Windows 安裝包內。
 
 ### 接續補全
 

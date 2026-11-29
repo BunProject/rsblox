@@ -478,6 +478,17 @@ impl Profile {
         });
     }
 
+    fn retry_details(&mut self, ctx: &egui::Context) {
+        let Some(user) = self.user else { return; };
+        self.body_loading = true;
+        self.body_error = None;
+        let (tx, ctx, generation, session) = (self.tx.clone(), ctx.clone(), self.account_generation, self.session.clone());
+        std::thread::spawn(move || {
+            let _ = tx.send(Event::Supplement(generation, platform(session.as_deref(), user, false).map(Box::new)));
+            ctx.request_repaint();
+        });
+    }
+
     pub fn close_dialog(&mut self) -> bool { self.confirm.take().is_some() }
 
     fn mutate(&mut self, ctx: &egui::Context, action: ProfileAction) {
@@ -1018,7 +1029,7 @@ impl Profile {
         }
         if let Some(error) = &self.body_error {
             ui.colored_label(ui.visuals().error_fg_color, error);
-            if ui.add_enabled(!self.offline && self.writing.is_none(), egui::Button::new("Retry details")).clicked() { self.load_header(ui.ctx()); }
+            if ui.add_enabled(!self.offline && self.writing.is_none(), egui::Button::new("Retry details")).clicked() { self.retry_details(ui.ctx()); }
         }
         if let Some(notice) = &self.action_notice { ui.label(notice); }
         if let Some(error) = &self.action_error { ui.colored_label(ui.visuals().error_fg_color, error); }
@@ -1857,6 +1868,26 @@ mod tests {
         assert!(profile.header_error.is_none(), "{:?}", profile.header_error);
         assert!(profile.body_error.is_none(), "{:?}", profile.body_error);
         assert!(profile.header.is_some());
+        let counts = profile.header.as_ref().unwrap().counts.followers_count;
+        let wearing = profile.sections.currently_wearing.as_ref().unwrap().assets.len();
+        let ordering = profile.component_ordering.clone();
+        profile.body_error = Some("Supplementary request failed".into());
+        profile.retry_details(&ctx);
+        assert!(profile.body_loading && profile.body_error.is_none());
+        assert!(!profile.header_loading && profile.header_requested);
+        assert_eq!(profile.header.as_ref().unwrap().counts.followers_count, counts);
+        assert_eq!(profile.sections.currently_wearing.as_ref().unwrap().assets.len(), wearing);
+        assert_eq!(profile.component_ordering, ordering);
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
+        while profile.body_loading {
+            assert!(std::time::Instant::now() < deadline, "Profile details retry did not settle");
+            profile.poll(&ctx);
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        assert!(profile.body_error.is_none(), "{:?}", profile.body_error);
+        assert_eq!(profile.header.as_ref().unwrap().counts.followers_count, counts);
+        assert_eq!(profile.sections.currently_wearing.as_ref().unwrap().assets.len(), wearing);
+        assert_eq!(profile.component_ordering, ordering);
         let platform = Platform { component_ordering: profile.component_ordering, components: profile.sections };
         assert!(platform.component_ordering.contains(&Component::CurrentlyWearing));
         assert!(platform.component_ordering.contains(&Component::Experiences));

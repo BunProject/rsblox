@@ -799,5 +799,433 @@
     ],
     "scope": "Windows startup rendering only; Linux real guest Connect/Block login and menu/Escape input. No authenticated mutations, active user experiment assignment, Windows input, Android device flow or full parity verified.",
     "visualReview": "Eight Profile/Followers PNGs inspected. Both font modes show Connect and the proper menu icon. Both desktop dark overviews show real wearing metadata/art and experiences. The remaining four overview captures show catalog HTTP 429 and Retry items, not successful wearing loading. Both Followers captures show login."
+  },
+  "profileAboutVerification": {
+    "commit": "dbef40576a169671da0d6ca2bf59438d5c96cae6",
+    "run": "https://github.com/BunProject/rsblox/actions/runs/46274819191",
+    "artifact": "rsblox-windows-ui",
+    "captures": [
+      {
+        "width": 1440,
+        "arguments": [
+          "--theme",
+          "dark",
+          "--size",
+          "1440x1000"
+        ],
+        "name": "home-desktop.png",
+        "sha256": "4f3c7d2a493459633a03193acac48e477261d935765cddc2c12a65539f2a1c01",
+        "fontMode": "fallback",
+        "exitCode": 0,
+        "height": 1000
+      },
+      {
+        "width": 700,
+        "arguments": [
+          "--theme",
+          "dark",
+          "--size",
+          "700x500"
+        ],
+        "name": "home-narrow.png",
+        "sha256": "63c4bf2456035d3ba60907afb3177f69ed09c577c7924872703fcfa9f3a9609a",
+        "fontMode": "fallback",
+        "exitCode": 0,
+        "height": 500
+      },
+      {
+        "width": 1440,
+        "arguments": [
+          "--theme",
+          "dark",
+          "--offline",
+          "--avatar",
+          "--size",
+          "1440x1000"
+        ],
+        "name": "avatar-signed-out.png",
+        "sha256": "6000fa64ed58f021e47e9c131f60a41c3a5ad69903e626c0248a251c49b60fc7",
+        "fontMode": "fallback",
+        "exitCode": 0,
+        "height": 1000
+      },
+      {
+        "width": 1440,
+        "arguments": [
+          "--offline",
+          "--device-preferences",
+          "--theme",
+          "dark",
+          "--size",
+          "1440x1000"
+        ],
+        "name": "device-preferences-dark.png",
+        "sha256": "6b445588de17ed4e902acb9c38c1becbfabd5ff9fe2386f1486969981601f8be",
+        "fontMode": "fallback",
+        "exitCode": 0,
+        "height": 1000
+      },
+      {
+        "width": 1440,
+        "arguments": [
+          "--offline",
+          "--device-preferences",
+          "--theme",
+          "light",
+          "--size",
+          "1440x1000"
+        ],
+        "name": "device-preferences-light.png",
+        "sha256": "ebd2c85924b6f7fb6a45b93ed05d400d66c57933c5cdc4a4bf4967fe1d1b3933",
+        "fontMode": "fallback",
+        "exitCode": 0,
+        "height": 1000
+      },
+      {
+        "width": 700,
+        "arguments": [
+          "--offline",
+          "--device-preferences",
+          "--theme",
+          "light",
+          "--size",
+          "700x500"
+        ],
+        "name": "device-preferences-light-narrow.png",
+        "sha256": "e7a4523d5d3c3779dad3f11d839925b11276cecb0ef82a5317f62d9f427f9fe4",
+        "fontMode": "fallback",
+        "exitCode": 0,
+        "height": 500
+      },
+      {
+        "width": 1440,
+        "arguments": [
+          "--offline",
+          "--avatar",
+          "--theme",
+          "light",
+          "--size",
+          "1440x1000"
+        ],
+        "name": "avatar-light.png",
+        "sha256": "b4da6d3045e1b0ae7cd5f744974cd4761fb4c99561baa3beca4bb43d3851bf84",
+        "fontMode": "fallback",
+        "exitCode": 0,
+        "height": 1000
+      },
+      {
+        "width": 1440,
+        "arguments": [
+          "--profile",
+          "1",
+          "--theme",
+          "dark",
+          "--size",
+          "1440x1000"
+        ],
+        "name": "profile-public.png",
+        "sha256": "f48e6a20cccfb0047004b41d01e7cdb8c9b62adfae46ddd958f7f77582e1d9f9",
+        "fontMode": "fallback",
+        "exitCode": 0,
+        "height": 1000
+      },
+      {
+        "width": 700,
+        "arguments": [
+          "--profile",
+          "1",
+          "--theme",
+          "dark",
+          "--size",
+          "700x600"
+        ],
+        "name": "profile-public-narrow.png",
+        "sha256": "92c1880a0186e305e8cb807b2a2b9f4f6a14cd8e1610a23caf729bcaa4e5a4c6",
+        "fontMode": "fallback",
+        "exitCode": 0,
+        "height": 600
+      },
+      {
+        "width": 1440,
+        "arguments": [
+          "--profile",
+          "1",
+          "--theme",
+          "light",
+          "--size",
+          "1440x1000"
+        ],
+        "name": "profile-public-light.png",
+        "sha256": "11536fa5845864490661ece5065d07248f377389680b18c693b8b240d2936c2a",
+        "fontMode": "fallback",
+        "exitCode": 0,
+        "height": 1000
+      },
+      {
+        "width": 700,
+        "arguments": [
+          "--profile",
+          "1",
+          "--profile-list",
+          "followers",
+          "--theme",
+          "dark",
+          "--size",
+          "700x600"
+        ],
+        "name": "profile-followers-signed-out.png",
+        "sha256": "bded4b8769b76b54d5fe015766ee51d1b57f60769ad1eeae8167b3b557ccfac1",
+        "fontMode": "fallback",
+        "exitCode": 0,
+        "height": 600
+      },
+      {
+        "arguments": [
+          "--theme",
+          "dark",
+          "--size",
+          "1440x1000"
+        ],
+        "fontMode": "portable-reference",
+        "name": "reference-fonts/home-desktop.png",
+        "height": 1000,
+        "width": 1440,
+        "exitCode": 0,
+        "sha256": "74e521dec38b0d96c50f9f57356d7cc5d56b2f80d4209a9a97e7c993c637bb7f"
+      },
+      {
+        "arguments": [
+          "--theme",
+          "dark",
+          "--size",
+          "700x500"
+        ],
+        "fontMode": "portable-reference",
+        "name": "reference-fonts/home-narrow.png",
+        "height": 500,
+        "width": 700,
+        "exitCode": 0,
+        "sha256": "c9de10ff82da6ee55121052143c8fb6c8b1174be0887db5e11a8e4a3fe9ed30e"
+      },
+      {
+        "arguments": [
+          "--theme",
+          "dark",
+          "--offline",
+          "--avatar",
+          "--size",
+          "1440x1000"
+        ],
+        "fontMode": "portable-reference",
+        "name": "reference-fonts/avatar-signed-out.png",
+        "height": 1000,
+        "width": 1440,
+        "exitCode": 0,
+        "sha256": "f003301b39e91fed088c03f96892037f0f3f3153a811a126baa18acc60f7687c"
+      },
+      {
+        "arguments": [
+          "--offline",
+          "--device-preferences",
+          "--theme",
+          "dark",
+          "--size",
+          "1440x1000"
+        ],
+        "fontMode": "portable-reference",
+        "name": "reference-fonts/device-preferences-dark.png",
+        "height": 1000,
+        "width": 1440,
+        "exitCode": 0,
+        "sha256": "f4fd2aa059abc5735020fa6ddd89170e3e54094ffafad6917af6c6b5916b728c"
+      },
+      {
+        "arguments": [
+          "--offline",
+          "--device-preferences",
+          "--theme",
+          "light",
+          "--size",
+          "1440x1000"
+        ],
+        "fontMode": "portable-reference",
+        "name": "reference-fonts/device-preferences-light.png",
+        "height": 1000,
+        "width": 1440,
+        "exitCode": 0,
+        "sha256": "22c904cfa76c1d17b956c62f5ee27afc6477649fa91ceaa70890d52ddeb2359e"
+      },
+      {
+        "arguments": [
+          "--offline",
+          "--device-preferences",
+          "--theme",
+          "light",
+          "--size",
+          "700x500"
+        ],
+        "fontMode": "portable-reference",
+        "name": "reference-fonts/device-preferences-light-narrow.png",
+        "height": 500,
+        "width": 700,
+        "exitCode": 0,
+        "sha256": "fb244e62bd51eb403fd87c32835f1680f45e6b3e835d1b5e59a1dbb5f5d10e63"
+      },
+      {
+        "arguments": [
+          "--offline",
+          "--avatar",
+          "--theme",
+          "light",
+          "--size",
+          "1440x1000"
+        ],
+        "fontMode": "portable-reference",
+        "name": "reference-fonts/avatar-light.png",
+        "height": 1000,
+        "width": 1440,
+        "exitCode": 0,
+        "sha256": "b125e7ad411049a668448e2dff1cb0d4f17fabd0435767345c1b9241aa042296"
+      },
+      {
+        "arguments": [
+          "--profile",
+          "1",
+          "--theme",
+          "dark",
+          "--size",
+          "1440x1000"
+        ],
+        "fontMode": "portable-reference",
+        "name": "reference-fonts/profile-public.png",
+        "height": 1000,
+        "width": 1440,
+        "exitCode": 0,
+        "sha256": "02653158dbef206455ef7fc274762b151d1dd62b85e4edb4217144b8d8184759"
+      },
+      {
+        "arguments": [
+          "--profile",
+          "1",
+          "--theme",
+          "dark",
+          "--size",
+          "700x600"
+        ],
+        "fontMode": "portable-reference",
+        "name": "reference-fonts/profile-public-narrow.png",
+        "height": 600,
+        "width": 700,
+        "exitCode": 0,
+        "sha256": "3447ca0a6e2c75c43b7c556015b6828021e00c3b9028b1e7f3a1af84f6de8ace"
+      },
+      {
+        "arguments": [
+          "--profile",
+          "1",
+          "--theme",
+          "light",
+          "--size",
+          "1440x1000"
+        ],
+        "fontMode": "portable-reference",
+        "name": "reference-fonts/profile-public-light.png",
+        "height": 1000,
+        "width": 1440,
+        "exitCode": 0,
+        "sha256": "350a9236dcb3e116de1ca5d3cb1b570b9bd63687057d71a407af25618e301981"
+      },
+      {
+        "arguments": [
+          "--profile",
+          "1",
+          "--profile-list",
+          "followers",
+          "--theme",
+          "dark",
+          "--size",
+          "700x600"
+        ],
+        "fontMode": "portable-reference",
+        "name": "reference-fonts/profile-followers-signed-out.png",
+        "height": 600,
+        "width": 700,
+        "exitCode": 0,
+        "sha256": "4b337f335b08e1449fc5d72d712eb04f798c8b68e6bdabe718b18352a9c639f9"
+      }
+    ],
+    "fontManifest": {
+      "source": {
+        "deployment": "version-2c6fd5e09aaf4cfa",
+        "packages": [
+          {
+            "url": "https://setup.rbxcdn.com/version-2c6fd5e09aaf4cfa-content-fonts.zip",
+            "sha256": "21f2759a5148c427118911ae402be2a2def56f29bedbd33ace3ed2ed714422fb"
+          },
+          {
+            "url": "https://setup.rbxcdn.com/version-2c6fd5e09aaf4cfa-extracontent-luapackages.zip",
+            "sha256": "90cade7d69c9970a107f6df19cbf5a9115c3fe63fbd0d4065d534aca83c32883"
+          }
+        ]
+      },
+      "fonts": {
+        "BuilderSans-Regular.otf": "40a248a2229bdd7f0c8f924ef8c94356437d903ac58cf69a06217b9382e88af4",
+        "BuilderSans-Bold.otf": "30a9f5a26fd341c2b4a8ee1418b3061445c7c6ce8b4b2565b04480c1b1328af4",
+        "BuilderSans-Medium.otf": "9f2d5253ab8ecefddfdebaef4c578eb3d1a2985589615604982d84fcabf6221d",
+        "BuilderSans-ExtraBold.otf": "0837070a1713fc7647e74ec51b80ab9d4bce6af5448117c5711bc8a139f3adf0",
+        "BuilderIcons-Regular.ttf": "1124f350be399fc359e27713d8d1b295eca65c0acb32971f0bbea1baaf2df95a",
+        "BuilderIcons-Filled.ttf": "eef345e97315269009f7a2bcc426f6dc03ac09a3971cb50004bcf83e9bd5963a"
+      }
+    },
+    "packageSha256": {
+      "rsblox.exe": "5f271ba062746c5ef9f049c7bd6aedeb0408c5e5defa39ccfd69ff71897a51ab",
+      "rsblox-android-arm64.apk": "067648a3c02f65b8f0fa43d91d05a1f1a156227fe7f50ee556cb451fff882eb1"
+    },
+    "nativeLinuxCaptures": [
+      {
+        "name": "profile-about-regression-login-block.png",
+        "width": 1440,
+        "height": 1000,
+        "sha256": "bbbd03e04e750ed402cf15338c55e791a606bdce46be332ac385f617b05a9e9d"
+      },
+      {
+        "name": "profile-about-regression-login-connect.png",
+        "width": 1440,
+        "height": 1000,
+        "sha256": "bbbd03e04e750ed402cf15338c55e791a606bdce46be332ac385f617b05a9e9d"
+      },
+      {
+        "name": "profile-about-regression-main-desktop.png",
+        "width": 1440,
+        "height": 1000,
+        "sha256": "bc058bb8bceb6c0ba5188965c6ddcd3cfd3783ba115dbe4d9c172dae69450ec3"
+      },
+      {
+        "name": "profile-about-regression-main-narrow.png",
+        "width": 700,
+        "height": 600,
+        "sha256": "d82587f0eb4db837f9394bba74b03021a2b503e42c83205abcae5206b3adb0c1"
+      },
+      {
+        "name": "profile-about-regression-menu-desktop.png",
+        "width": 1440,
+        "height": 1000,
+        "sha256": "f6f162e4f1227f2369ef96220e3c2041ad9011e2b69cf262796c25b6773b823f"
+      },
+      {
+        "name": "profile-about-regression-menu-escape-return.png",
+        "width": 700,
+        "height": 600,
+        "sha256": "8f7105ea435c06154d3c735ed39fe39fe2c9002b76e307fbd50fcd652bd85868"
+      },
+      {
+        "name": "profile-about-regression-menu-narrow.png",
+        "width": 700,
+        "height": 600,
+        "sha256": "e3229596bf48a48bcc652a228fff4dfe4e59fbfd073a8e2dba107fec107b1118"
+      }
+    ],
+    "scope": "Windows startup rendering only; Linux real public Profile and guest Connect/Block login and menu/Escape input. No nonempty About service rendering, authenticated writes, active user experiment assignment, Windows input, Android device flow or full parity verified.",
+    "visualReview": "Eight Profile/Followers PNGs inspected: fallback dark desktop loads real wearing metadata/art and experiences; the other five overview captures show catalog HTTP 429 and Retry items, not successful wearing loading. Both Followers captures show login. No nonempty About is present."
   }
 }
