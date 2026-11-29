@@ -16,6 +16,7 @@ struct Identity {
     name: String,
     display_name: String,
     is_banned: bool,
+    description: String,
     has_verified_badge: bool,
 }
 
@@ -80,7 +81,7 @@ impl ProfileAction {
 
     fn enabled(self) -> bool {
         matches!(self, Self::AddFriend | Self::AcceptFriendRequest | Self::IgnoreFriendRequest
-            | Self::Unfriend | Self::Block | Self::Unblock | Self::EditAvatar)
+            | Self::Unfriend | Self::Block | Self::Unblock | Self::EditAvatar | Self::EditProfile)
     }
 
     fn notice(self) -> &'static str {
@@ -266,8 +267,18 @@ struct Creation {
 #[derive(Deserialize)]
 struct Place { id: u64 }
 
+#[derive(Default)]
+struct ProfileEditor {
+    generation: u64,
+    bio: Option<String>,
+    draft: String,
+    loading: bool,
+    saving: bool,
+    error: Option<String>,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-enum Tab { About, AboutDetails, Creations, People(SocialList) }
+enum Tab { About, AboutDetails, EditProfile, EditBio, Creations, People(SocialList) }
 
 pub(crate) enum Action { Back, Avatar(u64), Experience(u64), Profile(u64), Login }
 
@@ -276,6 +287,8 @@ enum Event {
     Header(u64, Result<Box<Platform>>),
     Supplement(u64, Result<Box<Platform>>),
     Mutation(u64, ProfileAction, Result<()>),
+    Bio(u64, u64, Result<String>),
+    BioSaved(u64, u64, Result<String>),
     Wearing(u64, Result<Vec<Item>>),
     Featured(u64, Result<Vec<catalog::Experience>>),
     ItemImages(u64, Result<Vec<(crate::avatar_api::ImageKey, egui::ColorImage)>>),
@@ -299,6 +312,7 @@ pub(crate) struct Profile {
     confirm: Option<ProfileAction>,
     action_notice: Option<String>,
     action_error: Option<String>,
+    editor: ProfileEditor,
     account_generation: u64,
     component_ordering: Vec<Component>,
     sections: Components,
@@ -346,6 +360,7 @@ impl Profile {
             header_error: None, account_generation: 0, portrait: None,
             body_loading: false, body_error: None,
             writing: None, confirm: None, action_notice: None, action_error: None,
+            editor: ProfileEditor::default(),
             component_ordering: Vec::new(), sections: Components::default(), wearing: Wearing::default(),
             featured: catalog::Feed::new(offline), featured_requested: false, featured_loading: false, featured_error: None,
             item_images: HashMap::new(), item_images_requested: std::collections::HashSet::new(),
@@ -380,7 +395,7 @@ impl Profile {
     }
 
     pub fn busy(&self) -> bool {
-        self.writing.is_some() || self.wearing.loading || self.featured_loading || self.featured.pending_images > 0 || self.item_images_loading > 0 || self.people_loading || self.people_images_loading > 0 || self.loading || self.header_loading || self.body_loading || self.portrait_loading || self.creations_loading || self.creations.pending_images > 0
+        self.editor.loading || self.editor.saving || self.writing.is_some() || self.wearing.loading || self.featured_loading || self.featured.pending_images > 0 || self.item_images_loading > 0 || self.people_loading || self.people_images_loading > 0 || self.loading || self.header_loading || self.body_loading || self.portrait_loading || self.creations_loading || self.creations.pending_images > 0
     }
 
     pub fn user_id(&self) -> Option<u64> { self.user }
@@ -411,6 +426,7 @@ impl Profile {
         self.confirm = None;
         self.action_notice = None;
         self.action_error = None;
+        self.editor = ProfileEditor::default();
         self.component_ordering.clear();
         self.sections = Components::default();
         self.wearing = Wearing::default();
@@ -432,6 +448,7 @@ impl Profile {
         self.header_loading = false;
         self.header_requested = false;
         self.reset_people();
+        if matches!(self.tab, Tab::EditProfile | Tab::EditBio) { self.tab = Tab::About; }
     }
 
     pub fn open_social(&mut self, list: SocialList) {
@@ -443,6 +460,9 @@ impl Profile {
 
     pub fn close_drilldown(&mut self) -> bool {
         match self.tab {
+            Tab::EditBio if self.editor.saving => return true,
+            Tab::EditBio => { self.tab = Tab::EditProfile; self.editor.draft.clear(); self.editor.error = None; }
+            Tab::EditProfile => self.tab = Tab::About,
             Tab::People(_) => self.tab = self.social_return,
             Tab::Creations | Tab::AboutDetails => self.tab = Tab::About,
             _ => return false,
@@ -507,6 +527,11 @@ impl Profile {
     fn select_action(&mut self, ctx: &egui::Context, action: ProfileAction) -> Option<Action> {
         if self.session.is_none() { return Some(Action::Login); }
         if action == ProfileAction::EditAvatar { return Some(Action::Avatar(self.user.unwrap())); }
+        if action == ProfileAction::EditProfile {
+            self.tab = Tab::EditProfile;
+            self.load_bio(ctx);
+            return None;
+        }
         if action == ProfileAction::Block { self.confirm = Some(action); return None; }
         self.mutate(ctx, action);
         None
@@ -516,6 +541,7 @@ impl Profile {
         let actions = self.sections.actions.as_ref().unwrap().clone();
         let mut selected = None;
         let enabled = !self.offline && self.writing.is_none();
+        let can_edit = self.session.as_ref().is_none_or(|session| Some(session.profile.id) == self.user);
         ui.horizontal_wrapped(|ui| {
             for button in actions.buttons {
                 let Some(label) = button.action.label() else { continue; };
@@ -523,7 +549,7 @@ impl Profile {
                     ProfileAction::AddFriend | ProfileAction::AcceptFriendRequest => egui::Button::new(RichText::new(label).color(style::TEXT)).fill(style::BLUE),
                     _ => egui::Button::new(label),
                 };
-                if ui.add_enabled(enabled && button.action.enabled(), control.min_size(Vec2::new(120.0, 36.0))).clicked() {
+                if ui.add_enabled(enabled && button.action.enabled() && (button.action != ProfileAction::EditProfile || can_edit), control.min_size(Vec2::new(120.0, 36.0))).clicked() {
                     selected = Some(button.action);
                 }
             }
@@ -539,7 +565,7 @@ impl Profile {
                     for (index, group) in groups.iter().enumerate() {
                         if index > 0 { ui.separator(); }
                         for action in group {
-                            if ui.add_enabled(enabled && action.enabled(), egui::Button::new(action.label().unwrap())).clicked() {
+                            if ui.add_enabled(enabled && action.enabled() && (*action != ProfileAction::EditProfile || can_edit), egui::Button::new(action.label().unwrap())).clicked() {
                                 selected = Some(*action);
                                 ui.close();
                             }
@@ -550,6 +576,79 @@ impl Profile {
             if self.writing.is_some() { ui.spinner(); }
         });
         selected.and_then(|action| self.select_action(ui.ctx(), action))
+    }
+
+    fn load_bio(&mut self, ctx: &egui::Context) {
+        self.editor = ProfileEditor { generation: self.editor.generation + 1, ..Default::default() };
+        if self.offline { return; }
+        self.editor.loading = true;
+        let (tx, ctx, generation, session) = (self.tx.clone(), ctx.clone(), self.account_generation, self.session.clone().unwrap());
+        let editor_generation = self.editor.generation;
+        std::thread::spawn(move || {
+            let result = session.get::<Identity>(&format!("https://users.roblox.com/v1/users/{}", session.profile.id))
+                .map(|identity| identity.description);
+            let _ = tx.send(Event::Bio(generation, editor_generation, result));
+            ctx.request_repaint();
+        });
+    }
+
+    fn save_bio(&mut self, ctx: &egui::Context) {
+        self.editor.saving = true;
+        self.editor.error = None;
+        self.action_notice = None;
+        let description = self.editor.draft[..self.editor.draft.floor_char_boundary(1000)].to_owned();
+        let (tx, ctx, generation, session) = (self.tx.clone(), ctx.clone(), self.account_generation, self.session.clone().unwrap());
+        let editor_generation = self.editor.generation;
+        std::thread::spawn(move || {
+            #[derive(Deserialize)]
+            struct Description { description: Option<String> }
+            let url = "https://users.roblox.com/v1/description";
+            let result = session.post(url, &serde_json::json!({"description":description}))
+                .and_then(|reply| crate::diagnostics::decode::<Option<Description>>(reply, url))
+                .map(|reply| reply.and_then(|reply| reply.description).unwrap_or(description));
+            let _ = tx.send(Event::BioSaved(generation, editor_generation, result));
+            ctx.request_repaint();
+        });
+    }
+
+    fn show_editor(&mut self, ui: &mut egui::Ui) {
+        ui.set_max_width(640.0);
+        ui.label(style::bold(match self.tab { Tab::EditBio => "About", _ => "Edit Profile" }, 26.0));
+        if self.editor.loading { ui.spinner(); }
+        if let Some(error) = &self.editor.error { ui.colored_label(ui.visuals().error_fg_color, error); }
+        if self.tab == Tab::EditProfile {
+            let names = self.header.as_ref().map(|header| (&header.names.primary_name, &header.names.username))
+                .or_else(|| self.identity.as_ref().map(|identity| (&identity.display_name, &identity.name)));
+            ui.horizontal(|ui| {
+                ui.label("Display Name");
+                ui.add_enabled(false, egui::Button::new(names.map_or("—", |names| names.0)));
+            });
+            ui.horizontal(|ui| {
+                ui.label("Username");
+                ui.add_enabled(false, egui::Button::new(names.map_or("—", |names| names.1)));
+            });
+            if ui.add_enabled(self.editor.bio.is_some(), egui::Button::new("About")).clicked() {
+                self.editor.draft.clone_from(self.editor.bio.as_ref().unwrap());
+                self.editor.error = None;
+                self.tab = Tab::EditBio;
+            }
+            if let Some(bio) = &self.editor.bio { ui.label(bio); }
+            if !self.editor.loading && self.editor.bio.is_none()
+                && ui.add_enabled(!self.offline, egui::Button::new("Retry biography")).clicked() { self.load_bio(ui.ctx()); }
+            return;
+        }
+        if self.editor.bio.is_none() { return; }
+        ui.label("Tell us about yourself.");
+        let changed = ui.add_enabled(!self.editor.saving, egui::TextEdit::multiline(&mut self.editor.draft)
+            .desired_width(f32::INFINITY).desired_rows(4).hint_text("Write about yourself")).changed();
+        if changed { self.editor.error = None; }
+        let counter = format!("{}/1000", self.editor.draft.len());
+        match self.editor.draft.len() > 1000 {
+            true => { ui.colored_label(ui.visuals().error_fg_color, counter); }
+            false => { ui.label(counter); }
+        }
+        if ui.add_enabled(!self.offline && !self.editor.saving, egui::Button::new("Save")).clicked() { self.save_bio(ui.ctx()); }
+        if self.editor.saving { ui.spinner(); }
     }
 
     fn show_confirmation(&mut self, ctx: &egui::Context) {
@@ -672,6 +771,29 @@ impl Profile {
                     match result {
                         Ok(platform) => self.merge_platform(*platform),
                         Err(error) => self.body_error = Some(error),
+                    }
+                }
+                Event::Bio(generation, editor_generation, result) => {
+                    if generation != self.account_generation || editor_generation != self.editor.generation { continue; }
+                    self.editor.loading = false;
+                    match result {
+                        Ok(description) => self.editor.bio = Some(description),
+                        Err(error) => self.editor.error = Some(error),
+                    }
+                }
+                Event::BioSaved(generation, editor_generation, result) => {
+                    if generation != self.account_generation || editor_generation != self.editor.generation { continue; }
+                    self.editor.saving = false;
+                    match result {
+                        Ok(description) => {
+                            self.load_header(ctx);
+                            self.editor.bio = Some(description);
+                            self.editor.draft.clear();
+                            self.editor.error = None;
+                            self.tab = Tab::EditProfile;
+                            self.action_notice = Some("Profile updated.".into());
+                        }
+                        Err(error) => self.editor.error = Some(error),
                     }
                 }
                 Event::Mutation(generation, action, result) => {
@@ -1011,8 +1133,9 @@ impl Profile {
         let mut action = None;
         ui.horizontal(|ui| {
             if ui.button("‹ Back").clicked() { action = Some(Action::Back); }
-            if ui.add_enabled(!self.offline && !self.loading && self.writing.is_none(), egui::Button::new("Refresh")).clicked() {
+            if ui.add_enabled(!self.offline && !self.loading && !self.editor.loading && !self.editor.saving && self.tab != Tab::EditBio && self.writing.is_none(), egui::Button::new("Refresh")).clicked() {
                 match self.tab {
+                    Tab::EditProfile => self.load_bio(ui.ctx()),
                     Tab::People(_) => self.reset_people(),
                     Tab::AboutDetails => self.load_header(ui.ctx()),
                     _ => if let Some(user) = self.user { self.open(ui.ctx(), user); },
@@ -1025,17 +1148,18 @@ impl Profile {
         for error in &self.errors { ui.colored_label(ui.visuals().error_fg_color, error); }
         if let Some(error) = &self.header_error {
             ui.colored_label(ui.visuals().error_fg_color, error);
-            if ui.add_enabled(!self.offline && self.writing.is_none(), egui::Button::new("Retry profile")).clicked() { self.load_header(ui.ctx()); }
+            if ui.add_enabled(!self.offline && self.writing.is_none() && !self.editor.saving && self.tab != Tab::EditBio, egui::Button::new("Retry profile")).clicked() { self.load_header(ui.ctx()); }
         }
         if let Some(error) = &self.body_error {
             ui.colored_label(ui.visuals().error_fg_color, error);
-            if ui.add_enabled(!self.offline && self.writing.is_none(), egui::Button::new("Retry details")).clicked() { self.retry_details(ui.ctx()); }
+            if ui.add_enabled(!self.offline && self.writing.is_none() && !self.editor.saving, egui::Button::new("Retry details")).clicked() { self.retry_details(ui.ctx()); }
         }
         if let Some(notice) = &self.action_notice { ui.label(notice); }
         if let Some(error) = &self.action_error { ui.colored_label(ui.visuals().error_fg_color, error); }
         if self.identity.as_ref().is_some_and(|identity| identity.is_banned) {
             return self.show_header(ui, session).or(action);
         }
+        if matches!(self.tab, Tab::EditProfile | Tab::EditBio) { self.show_editor(ui); return action; }
         if self.tab == Tab::AboutDetails {
             if self.sections.about.is_some() { self.show_about(ui); }
             if !self.header_loading && !self.body_loading && self.sections.about.is_none() { ui.label("About information is unavailable."); }
@@ -1091,6 +1215,7 @@ mod tests {
     fn identity() -> Identity {
         Identity {
             id: 1, name: "Roblox".into(), display_name: "Roblox".into(),
+            description: "Public Users biography".into(),
             is_banned: false, has_verified_badge: true,
         }
     }
@@ -1153,6 +1278,101 @@ mod tests {
         let session = RobloxSession::validate_at("profile-test-session", &address).unwrap();
         server.join().unwrap();
         session
+    }
+
+    #[test]
+    fn profile_edit_entry_requires_own_account_and_bio_has_internal_back_navigation() {
+        let ctx = egui::Context::default();
+        crate::style::install(&ctx);
+        let mut profile = Profile::new(true);
+        profile.open(&ctx, 1);
+        profile.component_ordering = vec![Component::Actions];
+        profile.sections.actions = Some(ProfileActions { buttons: vec![ActionButton { action: ProfileAction::EditProfile }], contextual: ContextualActions::Flat(Vec::new()) });
+        profile.offline = false;
+        assert!(matches!(click_profile(&mut profile, &ctx, 700.0, "Edit Profile"), Some(Action::Login)));
+        profile.sync_session(Some(test_session()));
+        profile.component_ordering = vec![Component::Actions];
+        profile.sections.actions = Some(ProfileActions { buttons: vec![ActionButton { action: ProfileAction::EditProfile }], contextual: ContextualActions::Flat(Vec::new()) });
+        assert!(click_profile(&mut profile, &ctx, 700.0, "Edit Profile").is_none());
+        assert_eq!(profile.tab, Tab::About);
+        profile.offline = true;
+        profile.user = Some(7);
+        profile.select_action(&ctx, ProfileAction::EditProfile);
+        assert_eq!(profile.tab, Tab::EditProfile);
+        let previous_editor = profile.editor.generation;
+        profile.load_bio(&ctx);
+        profile.tx.send(Event::Bio(profile.account_generation, previous_editor, Ok("Stale reopened biography".into()))).unwrap();
+        profile.tx.send(Event::BioSaved(profile.account_generation, previous_editor, Ok("Stale reopened save".into()))).unwrap();
+        profile.poll(&ctx);
+        assert!(profile.editor.bio.is_none() && profile.action_notice.is_none());
+        profile.tx.send(Event::Bio(profile.account_generation, profile.editor.generation, Ok(String::new()))).unwrap();
+        profile.poll(&ctx);
+        click_profile(&mut profile, &ctx, 700.0, "About");
+        assert_eq!(profile.tab, Tab::EditBio);
+        click_profile(&mut profile, &ctx, 700.0, "Write about yourself");
+        profile_frame(&mut profile, &ctx, 700.0, vec![egui::Event::Text("New biography\n第二行".into())]);
+        assert_eq!(profile.editor.draft, "New biography\n第二行");
+        assert!(profile.action_notice.is_none());
+        assert!(profile.close_drilldown());
+        assert_eq!(profile.tab, Tab::EditProfile);
+        assert!(profile.editor.draft.is_empty());
+        assert_eq!(profile.editor.bio.as_deref(), Some(""));
+        assert!(profile.close_drilldown());
+        assert_eq!(profile.tab, Tab::About);
+        assert_eq!(profile.user_id(), Some(7));
+    }
+
+    #[test]
+    fn bio_save_keeps_failed_draft_and_only_accepted_result_returns_to_editor() {
+        let ctx = egui::Context::default();
+        let mut profile = Profile::new(true);
+        profile.open(&ctx, 7);
+        profile.sync_session(Some(test_session()));
+        profile.select_action(&ctx, ProfileAction::EditProfile);
+        profile.editor.bio = Some("Original biography".into());
+        profile.editor.draft = "Unsaved biography".into();
+        profile.editor.saving = true;
+        profile.tab = Tab::EditBio;
+        assert!(profile.close_drilldown());
+        assert_eq!(profile.tab, Tab::EditBio);
+        assert!(profile.action_notice.is_none());
+        profile.tx.send(Event::BioSaved(profile.account_generation, profile.editor.generation, Err("PIN locked".into()))).unwrap();
+        profile.poll(&ctx);
+        assert!(!profile.editor.saving);
+        assert_eq!(profile.tab, Tab::EditBio);
+        assert_eq!(profile.editor.bio.as_deref(), Some("Original biography"));
+        assert_eq!(profile.editor.draft, "Unsaved biography");
+        assert_eq!(profile.editor.error.as_deref(), Some("PIN locked"));
+        profile.editor.saving = true;
+        profile.tx.send(Event::BioSaved(profile.account_generation, profile.editor.generation, Ok("Server-filtered biography".into()))).unwrap();
+        profile.poll(&ctx);
+        assert_eq!(profile.tab, Tab::EditProfile);
+        assert_eq!(profile.editor.bio.as_deref(), Some("Server-filtered biography"));
+        assert!(profile.editor.draft.is_empty() && profile.editor.error.is_none());
+        assert_eq!(profile.action_notice.as_deref(), Some("Profile updated."));
+    }
+
+    #[test]
+    fn bio_reads_and_writes_never_survive_an_account_change() {
+        let ctx = egui::Context::default();
+        let mut profile = Profile::new(true);
+        profile.open(&ctx, 7);
+        profile.sync_session(Some(test_session()));
+        let generation = profile.account_generation;
+        profile.tab = Tab::EditBio;
+        profile.editor.bio = Some("Private biography".into());
+        profile.editor.draft = "Private draft".into();
+        profile.editor.saving = true;
+        profile.sync_session(None);
+        profile.tx.send(Event::Bio(generation, 0, Ok("Old account biography".into()))).unwrap();
+        profile.tx.send(Event::Bio(generation, 0, Err("Old read failure".into()))).unwrap();
+        profile.tx.send(Event::BioSaved(generation, 0, Ok("Old saved biography".into()))).unwrap();
+        profile.tx.send(Event::BioSaved(generation, 0, Err("Old write failure".into()))).unwrap();
+        profile.poll(&ctx);
+        assert_eq!(profile.tab, Tab::About);
+        assert!(profile.editor.bio.is_none() && profile.editor.draft.is_empty());
+        assert!(!profile.editor.saving && !profile.editor.loading);
+        assert!(profile.editor.error.is_none() && profile.action_notice.is_none());
     }
 
     #[test]
@@ -1424,6 +1644,7 @@ mod tests {
                 ctx.set_theme(theme);
                 let mut profile = Profile::new(true);
                 profile.open(&ctx, 1);
+                profile.identity = Some(identity());
                 let mut platform = snapshot(Some(header(Some(true))));
                 platform.component_ordering = vec![Component::Experiences, Component::CurrentlyWearing, Component::UserProfileHeader, Component::About];
                 platform.components.about = Some(serde_json::from_value(serde_json::json!({
@@ -1470,6 +1691,7 @@ mod tests {
                     egui::Shape::Text(text) => Some(text.galley.text()), _ => None,
                 }).collect();
                 assert!(!labels.contains(&"About"));
+                assert!(!labels.contains(&"Public Users biography"));
                 assert!(!labels.contains(&"Currently Wearing"));
                 assert!(!labels.contains(&"Experiences"));
                 assert!(!labels.contains(&"No experiences to display."));

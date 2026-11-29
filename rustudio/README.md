@@ -54,7 +54,8 @@ See [build instructions](docs/BUILDING.md) for toolchain versions, local builds,
 - Dark/light/System native player shell with Home, Charts, Avatar and Connections navigation.
 - Responsive experience grid and a real account-backed Connections carousel.
 - In-app profiles from connection portraits/buttons and the signed-in account name: viewer-specific ProfilePlatform identity/counts and server-ordered supported sections, real worn Asset/Bundle details and images, featured experiences, and About when provided. View All opens paginated public Creations; game details and Back stay in-client. Public Avatar previews use a separate read-only viewer, never the account's editable draft.
-- Profile's service-provided Connect/accept/ignore/remove and Block/unblock controls use real session-backed mutation paths, with login entry, Block confirmation and account-safe async results. Authenticated end-to-end writes are not yet verified; Follow/Unfollow, Report and the remaining Profile policy/editor flows are incomplete.
+- Profile's service-provided Connect/accept/ignore/remove and Block/unblock controls use real session-backed mutation paths, with login entry, Block confirmation and account-safe async results. Authenticated end-to-end writes are not yet verified.
+- Own Edit Profile includes biography read/edit/save and internal Back navigation. Display-name/username editing, authenticated write verification, Follow/Unfollow, Report and the remaining Profile policy/editor variants are incomplete.
 - Global experience search with real legacy autocomplete, arrow/pointer selection, Enter confirmation and clear/Cancel; local feed filters remain available offline.
 - Public experience metadata, ratings, and thumbnails from Roblox APIs.
 - Full-window experience pages with a large screenshot gallery, creator/metadata, About, game-pass Store, paginated Servers, favorites and working browser links.

@@ -1227,5 +1227,389 @@
     ],
     "scope": "Windows startup rendering only; Linux real public Profile and guest Connect/Block login and menu/Escape input. No nonempty About service rendering, authenticated writes, active user experiment assignment, Windows input, Android device flow or full parity verified.",
     "visualReview": "Eight Profile/Followers PNGs inspected: fallback dark desktop loads real wearing metadata/art and experiences; the other five overview captures show catalog HTTP 429 and Retry items, not successful wearing loading. Both Followers captures show login. No nonempty About is present."
+  },
+  "profileSupplementRetryVerification": {
+    "commit": "411d3fde776b8184b10f38dcaeeffc1365246dc8",
+    "run": "https://github.com/BunProject/rsblox/actions/runs/46276904282",
+    "artifact": "rsblox-windows-ui",
+    "captures": [
+      {
+        "name": "home-desktop.png",
+        "fontMode": "fallback",
+        "height": 1000,
+        "arguments": [
+          "--theme",
+          "dark",
+          "--size",
+          "1440x1000"
+        ],
+        "exitCode": 0,
+        "width": 1440,
+        "sha256": "7e31483be725ca7c2936927ec5f9245cb6ee0d786aaa224dca107897fab8972e"
+      },
+      {
+        "name": "home-narrow.png",
+        "fontMode": "fallback",
+        "height": 500,
+        "arguments": [
+          "--theme",
+          "dark",
+          "--size",
+          "700x500"
+        ],
+        "exitCode": 0,
+        "width": 700,
+        "sha256": "63c4bf2456035d3ba60907afb3177f69ed09c577c7924872703fcfa9f3a9609a"
+      },
+      {
+        "name": "avatar-signed-out.png",
+        "fontMode": "fallback",
+        "height": 1000,
+        "arguments": [
+          "--theme",
+          "dark",
+          "--offline",
+          "--avatar",
+          "--size",
+          "1440x1000"
+        ],
+        "exitCode": 0,
+        "width": 1440,
+        "sha256": "6000fa64ed58f021e47e9c131f60a41c3a5ad69903e626c0248a251c49b60fc7"
+      },
+      {
+        "name": "device-preferences-dark.png",
+        "fontMode": "fallback",
+        "height": 1000,
+        "arguments": [
+          "--offline",
+          "--device-preferences",
+          "--theme",
+          "dark",
+          "--size",
+          "1440x1000"
+        ],
+        "exitCode": 0,
+        "width": 1440,
+        "sha256": "6b445588de17ed4e902acb9c38c1becbfabd5ff9fe2386f1486969981601f8be"
+      },
+      {
+        "name": "device-preferences-light.png",
+        "fontMode": "fallback",
+        "height": 1000,
+        "arguments": [
+          "--offline",
+          "--device-preferences",
+          "--theme",
+          "light",
+          "--size",
+          "1440x1000"
+        ],
+        "exitCode": 0,
+        "width": 1440,
+        "sha256": "ebd2c85924b6f7fb6a45b93ed05d400d66c57933c5cdc4a4bf4967fe1d1b3933"
+      },
+      {
+        "name": "device-preferences-light-narrow.png",
+        "fontMode": "fallback",
+        "height": 500,
+        "arguments": [
+          "--offline",
+          "--device-preferences",
+          "--theme",
+          "light",
+          "--size",
+          "700x500"
+        ],
+        "exitCode": 0,
+        "width": 700,
+        "sha256": "e7a4523d5d3c3779dad3f11d839925b11276cecb0ef82a5317f62d9f427f9fe4"
+      },
+      {
+        "name": "avatar-light.png",
+        "fontMode": "fallback",
+        "height": 1000,
+        "arguments": [
+          "--offline",
+          "--avatar",
+          "--theme",
+          "light",
+          "--size",
+          "1440x1000"
+        ],
+        "exitCode": 0,
+        "width": 1440,
+        "sha256": "b4da6d3045e1b0ae7cd5f744974cd4761fb4c99561baa3beca4bb43d3851bf84"
+      },
+      {
+        "name": "profile-public.png",
+        "fontMode": "fallback",
+        "height": 1000,
+        "arguments": [
+          "--profile",
+          "1",
+          "--theme",
+          "dark",
+          "--size",
+          "1440x1000"
+        ],
+        "exitCode": 0,
+        "width": 1440,
+        "sha256": "f48e6a20cccfb0047004b41d01e7cdb8c9b62adfae46ddd958f7f77582e1d9f9"
+      },
+      {
+        "name": "profile-public-narrow.png",
+        "fontMode": "fallback",
+        "height": 600,
+        "arguments": [
+          "--profile",
+          "1",
+          "--theme",
+          "dark",
+          "--size",
+          "700x600"
+        ],
+        "exitCode": 0,
+        "width": 700,
+        "sha256": "92c1880a0186e305e8cb807b2a2b9f4f6a14cd8e1610a23caf729bcaa4e5a4c6"
+      },
+      {
+        "name": "profile-public-light.png",
+        "fontMode": "fallback",
+        "height": 1000,
+        "arguments": [
+          "--profile",
+          "1",
+          "--theme",
+          "light",
+          "--size",
+          "1440x1000"
+        ],
+        "exitCode": 0,
+        "width": 1440,
+        "sha256": "a67f0ba260ed218fe365913ac819533a09d44222cc17d1e45aa8a77750b3bb3d"
+      },
+      {
+        "name": "profile-followers-signed-out.png",
+        "fontMode": "fallback",
+        "height": 600,
+        "arguments": [
+          "--profile",
+          "1",
+          "--profile-list",
+          "followers",
+          "--theme",
+          "dark",
+          "--size",
+          "700x600"
+        ],
+        "exitCode": 0,
+        "width": 700,
+        "sha256": "7e0fcc769e45b2ced00a21ce6105037fa86b1679b263a542d2818fbf78402bba"
+      },
+      {
+        "arguments": [
+          "--theme",
+          "dark",
+          "--size",
+          "1440x1000"
+        ],
+        "sha256": "7ca77424ee83c2de3c7ca757fee2f7bab0eea9f5bab8cdb222ad2a89d38c8e11",
+        "name": "reference-fonts/home-desktop.png",
+        "fontMode": "portable-reference",
+        "width": 1440,
+        "height": 1000,
+        "exitCode": 0
+      },
+      {
+        "arguments": [
+          "--theme",
+          "dark",
+          "--size",
+          "700x500"
+        ],
+        "sha256": "c9de10ff82da6ee55121052143c8fb6c8b1174be0887db5e11a8e4a3fe9ed30e",
+        "name": "reference-fonts/home-narrow.png",
+        "fontMode": "portable-reference",
+        "width": 700,
+        "height": 500,
+        "exitCode": 0
+      },
+      {
+        "arguments": [
+          "--theme",
+          "dark",
+          "--offline",
+          "--avatar",
+          "--size",
+          "1440x1000"
+        ],
+        "sha256": "f003301b39e91fed088c03f96892037f0f3f3153a811a126baa18acc60f7687c",
+        "name": "reference-fonts/avatar-signed-out.png",
+        "fontMode": "portable-reference",
+        "width": 1440,
+        "height": 1000,
+        "exitCode": 0
+      },
+      {
+        "arguments": [
+          "--offline",
+          "--device-preferences",
+          "--theme",
+          "dark",
+          "--size",
+          "1440x1000"
+        ],
+        "sha256": "f4fd2aa059abc5735020fa6ddd89170e3e54094ffafad6917af6c6b5916b728c",
+        "name": "reference-fonts/device-preferences-dark.png",
+        "fontMode": "portable-reference",
+        "width": 1440,
+        "height": 1000,
+        "exitCode": 0
+      },
+      {
+        "arguments": [
+          "--offline",
+          "--device-preferences",
+          "--theme",
+          "light",
+          "--size",
+          "1440x1000"
+        ],
+        "sha256": "22c904cfa76c1d17b956c62f5ee27afc6477649fa91ceaa70890d52ddeb2359e",
+        "name": "reference-fonts/device-preferences-light.png",
+        "fontMode": "portable-reference",
+        "width": 1440,
+        "height": 1000,
+        "exitCode": 0
+      },
+      {
+        "arguments": [
+          "--offline",
+          "--device-preferences",
+          "--theme",
+          "light",
+          "--size",
+          "700x500"
+        ],
+        "sha256": "fb244e62bd51eb403fd87c32835f1680f45e6b3e835d1b5e59a1dbb5f5d10e63",
+        "name": "reference-fonts/device-preferences-light-narrow.png",
+        "fontMode": "portable-reference",
+        "width": 700,
+        "height": 500,
+        "exitCode": 0
+      },
+      {
+        "arguments": [
+          "--offline",
+          "--avatar",
+          "--theme",
+          "light",
+          "--size",
+          "1440x1000"
+        ],
+        "sha256": "b125e7ad411049a668448e2dff1cb0d4f17fabd0435767345c1b9241aa042296",
+        "name": "reference-fonts/avatar-light.png",
+        "fontMode": "portable-reference",
+        "width": 1440,
+        "height": 1000,
+        "exitCode": 0
+      },
+      {
+        "arguments": [
+          "--profile",
+          "1",
+          "--theme",
+          "dark",
+          "--size",
+          "1440x1000"
+        ],
+        "sha256": "50e6fe49d0dea02a4ac46d9ad41bc0348c3866d062e3e64779b3a63c40a3eb60",
+        "name": "reference-fonts/profile-public.png",
+        "fontMode": "portable-reference",
+        "width": 1440,
+        "height": 1000,
+        "exitCode": 0
+      },
+      {
+        "arguments": [
+          "--profile",
+          "1",
+          "--theme",
+          "dark",
+          "--size",
+          "700x600"
+        ],
+        "sha256": "7a01313aa6fb657fd23d9f601c7669b899ce8ab7f59bad220396d1853c15c1fa",
+        "name": "reference-fonts/profile-public-narrow.png",
+        "fontMode": "portable-reference",
+        "width": 700,
+        "height": 600,
+        "exitCode": 0
+      },
+      {
+        "arguments": [
+          "--profile",
+          "1",
+          "--theme",
+          "light",
+          "--size",
+          "1440x1000"
+        ],
+        "sha256": "d0674b54d9b17dae255750e9b0776b870e8b951914ece5565e0d1de891b1015b",
+        "name": "reference-fonts/profile-public-light.png",
+        "fontMode": "portable-reference",
+        "width": 1440,
+        "height": 1000,
+        "exitCode": 0
+      },
+      {
+        "arguments": [
+          "--profile",
+          "1",
+          "--profile-list",
+          "followers",
+          "--theme",
+          "dark",
+          "--size",
+          "700x600"
+        ],
+        "sha256": "989d8bf039cae07106c82f1700213a3ddf4aaa3320a384fd2e48ba523f1905f5",
+        "name": "reference-fonts/profile-followers-signed-out.png",
+        "fontMode": "portable-reference",
+        "width": 700,
+        "height": 600,
+        "exitCode": 0
+      }
+    ],
+    "fontManifest": {
+      "source": {
+        "deployment": "version-2c6fd5e09aaf4cfa",
+        "packages": [
+          {
+            "url": "https://setup.rbxcdn.com/version-2c6fd5e09aaf4cfa-content-fonts.zip",
+            "sha256": "21f2759a5148c427118911ae402be2a2def56f29bedbd33ace3ed2ed714422fb"
+          },
+          {
+            "url": "https://setup.rbxcdn.com/version-2c6fd5e09aaf4cfa-extracontent-luapackages.zip",
+            "sha256": "90cade7d69c9970a107f6df19cbf5a9115c3fe63fbd0d4065d534aca83c32883"
+          }
+        ]
+      },
+      "fonts": {
+        "BuilderSans-Regular.otf": "40a248a2229bdd7f0c8f924ef8c94356437d903ac58cf69a06217b9382e88af4",
+        "BuilderSans-Bold.otf": "30a9f5a26fd341c2b4a8ee1418b3061445c7c6ce8b4b2565b04480c1b1328af4",
+        "BuilderSans-Medium.otf": "9f2d5253ab8ecefddfdebaef4c578eb3d1a2985589615604982d84fcabf6221d",
+        "BuilderSans-ExtraBold.otf": "0837070a1713fc7647e74ec51b80ab9d4bce6af5448117c5711bc8a139f3adf0",
+        "BuilderIcons-Regular.ttf": "1124f350be399fc359e27713d8d1b295eca65c0acb32971f0bbea1baaf2df95a",
+        "BuilderIcons-Filled.ttf": "eef345e97315269009f7a2bcc426f6dc03ac09a3971cb50004bcf83e9bd5963a"
+      }
+    },
+    "packageSha256": {
+      "rsblox.exe": "608c208c666d2302bb28c80532f1a1346b77eaf8d908217eb93b8418956baae4",
+      "rsblox-android-arm64.apk": "d317f218d6102b2457bf7bad14ff325fe1399c504c4eb965d49ba545e2134765"
+    },
+    "scope": "Windows startup rendering and package checks only. No pointer-driven supplementary retry, signed-in editor, authenticated reads/writes, Windows input, Android device flow or full parity verified. Does not contain the later biography editor.",
+    "visualReview": "Eight Profile/Followers PNGs inspected: both dark desktop overviews load real wearing metadata/art and experiences; the other four overview captures show catalog HTTP 429 and Retry items. Both Followers captures show login. No nonempty About or biography editor is present."
   }
 }
