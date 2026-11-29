@@ -144,12 +144,24 @@ pub(crate) struct InventoryPage {
 }
 
 pub(crate) fn public_json<T: serde::de::DeserializeOwned>(url: &str) -> Result<T> {
+    public_request(url, None)
+}
+
+pub(crate) fn public_post_json<T: serde::de::DeserializeOwned>(url: &str, body: &Value) -> Result<T> {
+    public_request(url, Some(body))
+}
+
+fn public_request<T: serde::de::DeserializeOwned>(url: &str, body: Option<&Value>) -> Result<T> {
     let started = std::time::Instant::now();
-    let mut response = agent().get(url).call().map_err(|_| {
-        crate::diagnostics::event("network", &format!("GET {} transport failure", crate::diagnostics::endpoint(url)));
+    let (method, response) = match body {
+        Some(body) => ("POST", agent().post(url).send_json(body)),
+        None => ("GET", agent().get(url).call()),
+    };
+    let mut response = response.map_err(|_| {
+        crate::diagnostics::event("network", &format!("{method} {} transport failure", crate::diagnostics::endpoint(url)));
         "Could not reach Roblox.".to_string()
     })?;
-    crate::diagnostics::http("GET", url, response.status().as_u16(), started.elapsed());
+    crate::diagnostics::http(method, url, response.status().as_u16(), started.elapsed());
     if !response.status().is_success() {
         return Err(format!("Roblox returned HTTP {}.", response.status().as_u16()));
     }

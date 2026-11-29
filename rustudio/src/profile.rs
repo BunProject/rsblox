@@ -21,6 +21,64 @@ struct Identity {
     has_verified_badge: bool,
 }
 
+const PLATFORM_URL: &str = "https://apis.roblox.com/profile-platform-api/v1/profiles/get";
+
+#[derive(Deserialize)]
+struct Platform { components: Components }
+
+#[derive(Deserialize)]
+struct Components {
+    #[serde(rename = "UserProfileHeader")]
+    header: Option<Header>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Header {
+    user_id: u64,
+    names: Names,
+    counts: Counts,
+    is_verified: bool,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Names { primary_name: String, username: String }
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Counts {
+    friends_count: u64,
+    followers_count: u64,
+    followings_count: u64,
+    is_friends_count_enabled: Option<bool>,
+    is_followers_count_enabled: Option<bool>,
+    is_followings_count_enabled: Option<bool>,
+}
+
+impl Counts {
+    fn row(&self, list: SocialList) -> (u64, bool) {
+        let (count, enabled) = match list {
+            SocialList::Connections => (self.friends_count, self.is_friends_count_enabled),
+            SocialList::Followers => (self.followers_count, self.is_followers_count_enabled),
+            SocialList::Following => (self.followings_count, self.is_followings_count_enabled),
+        };
+        (count, enabled.unwrap_or(true))
+    }
+}
+
+fn platform(session: Option<&RobloxSession>, user: u64) -> Result<Platform> {
+    let body = serde_json::json!({
+        "profileId": user, "profileType": "User",
+        "components": [{"component": "UserProfileHeader"}],
+        "includeComponentOrdering": false,
+    });
+    match session {
+        Some(session) => crate::diagnostics::decode(session.post(PLATFORM_URL, &body)?, PLATFORM_URL),
+        None => crate::avatar_api::public_post_json(PLATFORM_URL, &body),
+    }
+}
+
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct CreationPage {
@@ -47,9 +105,9 @@ pub(crate) enum Action { Back, Avatar(u64), Experience(u64), Profile(u64), Login
 
 enum Event {
     Identity(Result<Identity>),
-    Count(usize, Result<u64>),
+    Header(u64, Result<Platform>),
     Portrait(Option<egui::ColorImage>),
-    Creations(Result<CreationPage>),
+    Creations(String, Result<CreationPage>),
     People(u64, Result<PeoplePage>),
     PeopleImages(u64, Vec<(u64, egui::ColorImage)>),
 }
@@ -58,8 +116,11 @@ pub(crate) struct Profile {
     scroll_namespace: egui::Id,
     user: Option<u64>,
     identity: Option<Identity>,
-    counts: [Option<u64>; 3],
-    counts_loading: usize,
+    header: Option<Header>,
+    header_loading: bool,
+    header_requested: bool,
+    header_error: Option<String>,
+    account_generation: u64,
     portrait: Option<egui::TextureHandle>,
     loading: bool,
     portrait_loading: bool,
@@ -90,7 +151,8 @@ impl Profile {
         let (tx, rx) = mpsc::channel();
         Self {
             scroll_namespace: egui::Id::new(uuid::Uuid::new_v4()),
-            user: None, identity: None, counts: [None; 3], counts_loading: 0, portrait: None,
+            user: None, identity: None, header: None, header_loading: false, header_requested: false,
+            header_error: None, account_generation: 0, portrait: None,
             loading: false, portrait_loading: false, tab: Tab::About, errors: Vec::new(),
             creations: catalog::Feed::new(offline), creations_requested: false,
             creations_loading: false, creations_error: None, cursor: None,
@@ -106,23 +168,12 @@ impl Profile {
         self.user = Some(user);
         if self.offline { return; }
         self.loading = true;
-        self.counts_loading = 3;
         self.portrait_loading = true;
         let (tx, context) = (self.tx.clone(), ctx.clone());
         std::thread::spawn(move || {
             let _ = tx.send(Event::Identity(public_json(&format!("https://users.roblox.com/v1/users/{user}"))));
             context.request_repaint();
         });
-        for (index, kind) in ["friends", "followers", "followings"].into_iter().enumerate() {
-            let (tx, ctx) = (self.tx.clone(), ctx.clone());
-            std::thread::spawn(move || {
-                #[derive(Deserialize)]
-                struct Count { count: u64 }
-                let result: Result<Count> = public_json(&format!("https://friends.roblox.com/v1/users/{user}/{kind}/count"));
-                let _ = tx.send(Event::Count(index, result.map(|result| result.count)));
-                ctx.request_repaint();
-            });
-        }
         let (tx, ctx) = (self.tx.clone(), ctx.clone());
         std::thread::spawn(move || {
             let image = connections_api::headshots(&[user], 420).into_iter().next().map(|(_, image)| image);
@@ -132,7 +183,7 @@ impl Profile {
     }
 
     pub fn busy(&self) -> bool {
-        self.people_loading || self.people_images_loading > 0 || self.loading || self.counts_loading > 0 || self.portrait_loading || self.creations_loading || self.creations.pending_images > 0
+        self.people_loading || self.people_images_loading > 0 || self.loading || self.header_loading || self.portrait_loading || self.creations_loading || self.creations.pending_images > 0
     }
 
     pub fn user_id(&self) -> Option<u64> { self.user }
@@ -157,6 +208,11 @@ impl Profile {
         if matches!((&self.session, &session), (Some(current), Some(next)) if Arc::ptr_eq(current, next))
             || (self.session.is_none() && session.is_none()) { return; }
         self.session = session;
+        self.account_generation += 1;
+        self.header = None;
+        self.header_loading = false;
+        self.header_requested = false;
+        self.header_error = None;
         self.reset_people();
     }
 
@@ -171,6 +227,19 @@ impl Profile {
         if !matches!(self.tab, Tab::People(_)) { return false; }
         self.tab = self.social_return;
         true
+    }
+
+    fn load_header(&mut self, ctx: &egui::Context) {
+        let Some(user) = self.user else { return; };
+        if self.offline || self.header_loading { return; }
+        self.header_requested = true;
+        self.header_loading = true;
+        self.header_error = None;
+        let (tx, ctx, generation, session) = (self.tx.clone(), ctx.clone(), self.account_generation, self.session.clone());
+        std::thread::spawn(move || {
+            let _ = tx.send(Event::Header(generation, platform(session.as_deref(), user)));
+            ctx.request_repaint();
+        });
     }
 
     fn load_people(&mut self, ctx: &egui::Context) {
@@ -196,14 +265,17 @@ impl Profile {
         let mut url = url::Url::parse(&format!("https://games.roblox.com/v2/users/{user}/games")).unwrap();
         url.query_pairs_mut().append_pair("accessFilter", "Public").append_pair("sortOrder", "Desc").append_pair("limit", "10");
         if let Some(cursor) = &self.cursor { url.query_pairs_mut().append_pair("cursor", cursor); }
+        let creator = self.header.as_ref().map(|header| header.names.username.clone())
+            .or_else(|| self.identity.as_ref().map(|identity| identity.name.clone())).unwrap();
         let (tx, ctx) = (self.tx.clone(), ctx.clone());
         std::thread::spawn(move || {
-            let _ = tx.send(Event::Creations(public_json(url.as_str())));
+            let _ = tx.send(Event::Creations(creator, public_json(url.as_str())));
             ctx.request_repaint();
         });
     }
 
     pub fn poll(&mut self, ctx: &egui::Context) {
+        if !self.header_requested { self.load_header(ctx); }
         while let Ok(event) = self.rx.try_recv() {
             match event {
                 Event::Identity(result) => {
@@ -213,18 +285,22 @@ impl Profile {
                         Err(error) => self.errors.push(error),
                     }
                 }
-                Event::Count(index, result) => {
-                    self.counts_loading -= 1;
+                Event::Header(generation, result) => {
+                    if generation != self.account_generation { continue; }
+                    self.header_loading = false;
                     match result {
-                        Ok(count) => self.counts[index] = Some(count),
-                        Err(error) => self.errors.push(error),
+                        Ok(platform) => {
+                            self.header = platform.components.header;
+                            if self.header.is_none() { self.header_error = Some("Profile information is unavailable.".into()); }
+                        }
+                        Err(error) => self.header_error = Some(error),
                     }
                 }
                 Event::Portrait(image) => {
                     self.portrait_loading = false;
                     self.portrait = image.map(|image| ctx.load_texture("profile-portrait", image, Default::default()));
                 }
-                Event::Creations(result) => {
+                Event::Creations(creator, result) => {
                     self.creations_loading = false;
                     match result {
                         Ok(page) => {
@@ -234,7 +310,7 @@ impl Profile {
                                 if self.creations.games.iter().any(|existing| existing.universe_id == game.id) { continue; }
                                 self.creations.games.push(catalog::Experience {
                                     universe_id: game.id, place_id: place.id, name: game.name,
-                                    creator: self.identity.as_ref().unwrap().name.clone(), description: game.description,
+                                    creator: creator.clone(), description: game.description,
                                     playing: None, rating: None, genre: String::new(),
                                 });
                             }
@@ -340,8 +416,17 @@ impl Profile {
         if self.loading { ui.spinner(); }
         if self.offline { ui.label("You're offline."); }
         for error in &self.errors { ui.colored_label(ui.visuals().error_fg_color, error); }
+        if let Some(error) = &self.header_error {
+            ui.colored_label(ui.visuals().error_fg_color, error);
+            if ui.add_enabled(!self.offline, egui::Button::new("Retry profile")).clicked() { self.load_header(ui.ctx()); }
+        }
         let mut social = None;
-        let Some(identity) = &self.identity else { return action; };
+        let (user, display_name, username, verified) = match (&self.header, &self.identity) {
+            (Some(header), _) => (header.user_id, &header.names.primary_name, &header.names.username, header.is_verified),
+            (None, Some(identity)) => (identity.id, &identity.display_name, &identity.name, identity.has_verified_badge),
+            _ => return action,
+        };
+        let unavailable = self.identity.as_ref().is_some_and(|identity| identity.is_banned);
         ui.horizontal_wrapped(|ui| {
             let size = ui.available_width().min(160.0);
             let (rect, _) = ui.allocate_exact_size(Vec2::splat(size), egui::Sense::hover());
@@ -352,31 +437,33 @@ impl Profile {
             if self.portrait_loading { ui.spinner(); }
             ui.vertical(|ui| {
                 ui.horizontal_wrapped(|ui| {
-                    ui.label(style::bold(&identity.display_name, 32.0));
-                    if identity.has_verified_badge {
+                    ui.label(style::bold(display_name, 32.0));
+                    if verified {
                         let (rect, response) = ui.allocate_exact_size(Vec2::splat(24.0), egui::Sense::hover());
                         style::icon(ui.painter(), rect, "verified", style::BLUE);
                         response.on_hover_text("Verified");
                     }
                 });
-                ui.label(RichText::new(format!("@{}", identity.name)).color(style::colors(ui.ctx()).muted));
-                if identity.is_banned {
+                ui.label(RichText::new(format!("@{username}")).color(style::colors(ui.ctx()).muted));
+                if unavailable {
                     ui.label("Account unavailable");
                     return;
                 }
                 ui.add_space(8.0);
                 ui.horizontal_wrapped(|ui| {
-                    for (index, list) in SocialList::ALL.into_iter().enumerate() {
-                        let count = self.counts[index].map(|count| count.to_string()).unwrap_or_else(|| "—".into());
-                        if ui.add(egui::Button::new(format!("{count} {}", list.label())).frame(false)).clicked() { social = Some(list); }
+                    for list in SocialList::ALL {
+                        let (count, enabled) = self.header.as_ref().map(|header| header.counts.row(list))
+                            .map_or(("—".into(), false), |(count, enabled)| (count.to_string(), enabled));
+                        if ui.add_enabled(enabled, egui::Button::new(format!("{count} {}", list.label())).frame(false)).clicked() { social = Some(list); }
                     }
                 });
                 ui.add_space(8.0);
-                let own = session.is_some_and(|session| session.profile.id == identity.id);
-                if ui.button(if own { "Edit Avatar" } else { "View Avatar" }).clicked() { action = Some(Action::Avatar(identity.id)); }
+                if self.header_loading { ui.spinner(); }
+                let own = session.is_some_and(|session| session.profile.id == user);
+                if ui.button(if own { "Edit Avatar" } else { "View Avatar" }).clicked() { action = Some(Action::Avatar(user)); }
             });
         });
-        if identity.is_banned { return action; }
+        if unavailable { return action; }
         if let Some(list) = social { self.open_social(list); }
         ui.add_space(24.0);
         ui.horizontal(|ui| {
@@ -386,7 +473,7 @@ impl Profile {
         ui.separator();
         if let Tab::People(list) = self.tab { return self.show_people(ui, list).or(action); }
         if self.tab == Tab::About {
-            let identity = self.identity.as_ref().unwrap();
+            let Some(identity) = self.identity.as_ref() else { return action; };
             ui.add_space(12.0);
             ui.label(style::bold("About", 22.0));
             ui.label(&identity.description);
@@ -433,6 +520,16 @@ mod tests {
             id: 1, name: "Roblox".into(), display_name: "Roblox".into(),
             description: "Welcome to the Roblox profile!".into(), created: "2006-02-27T21:06:40.3Z".into(),
             is_banned: false, has_verified_badge: true,
+        }
+    }
+
+    fn header(enabled: Option<bool>) -> Header {
+        Header {
+            user_id: 1,
+            names: Names { primary_name: "Roblox".into(), username: "Roblox".into() }, is_verified: true,
+            counts: Counts { friends_count: 0, followers_count: 24, followings_count: 1,
+                is_friends_count_enabled: enabled, is_followers_count_enabled: enabled,
+                is_followings_count_enabled: enabled },
         }
     }
 
@@ -619,10 +716,10 @@ mod tests {
         profile.open(&ctx, 1);
         let previous = profile.tx.clone();
         profile.open(&ctx, 156);
-        assert!(previous.send(Event::Count(0, Ok(200))).is_err());
+        assert!(previous.send(Event::Header(0, Ok(Platform { components: Components { header: Some(header(Some(true))) } }))).is_err());
         profile.poll(&ctx);
         assert_eq!(profile.user, Some(156));
-        assert_eq!(profile.counts, [None; 3]);
+        assert!(profile.header.is_none());
         assert!(profile.identity.is_none());
         assert!(profile.portrait.is_none());
     }
@@ -652,8 +749,10 @@ mod tests {
                 let mut profile = Profile::new(true);
                 profile.open(&ctx, 1);
                 profile.identity = Some(identity());
+                profile.header = Some(header(Some(true)));
                 for list in SocialList::ALL {
-                    click_profile(&mut profile, &ctx, width, &format!("— {}", list.label()));
+                    let (count, _) = profile.header.as_ref().unwrap().counts.row(list);
+                    click_profile(&mut profile, &ctx, width, &format!("{count} {}", list.label()));
                     assert!(profile.tab == Tab::People(list));
                     assert!(!profile.people_requested);
                     let (_, output) = profile_frame(&mut profile, &ctx, width, Vec::new());
@@ -669,6 +768,82 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn platform_header_permissions_and_account_generation_control_real_count_buttons() {
+        let ctx = egui::Context::default();
+        crate::style::install(&ctx);
+        let mut profile = Profile::new(true);
+        profile.open(&ctx, 1);
+        profile.identity = Some(identity());
+        for width in [480.0, 700.0, 1440.0] {
+            for theme in [egui::ThemePreference::Dark, egui::ThemePreference::Light] {
+                ctx.set_theme(theme);
+                profile.header = None;
+                for list in SocialList::ALL {
+                    click_profile(&mut profile, &ctx, width, &format!("— {}", list.label()));
+                    assert_eq!(profile.tab, Tab::About);
+                }
+                profile.header = Some(header(Some(false)));
+                for list in SocialList::ALL {
+                    let (count, _) = profile.header.as_ref().unwrap().counts.row(list);
+                    click_profile(&mut profile, &ctx, width, &format!("{count} {}", list.label()));
+                    assert_eq!(profile.tab, Tab::About);
+                }
+                profile.header = Some(header(None));
+                for list in SocialList::ALL {
+                    let (count, _) = profile.header.as_ref().unwrap().counts.row(list);
+                    click_profile(&mut profile, &ctx, width, &format!("{count} {}", list.label()));
+                    assert_eq!(profile.tab, Tab::People(list));
+                    profile.close_social();
+                }
+            }
+        }
+        let generation = profile.account_generation;
+        profile.sync_session(Some(test_session()));
+        assert!(profile.header.is_none());
+        assert!(!profile.header_requested);
+        profile.header_loading = true;
+        profile.tx.send(Event::Header(generation, Ok(Platform { components: Components { header: Some(header(Some(true))) } }))).unwrap();
+        profile.tx.send(Event::Header(generation, Err("Old account error".into()))).unwrap();
+        profile.poll(&ctx);
+        assert!(profile.header.is_none());
+        assert!(profile.header_error.is_none());
+        assert!(profile.header_loading);
+        let mut current = header(Some(false));
+        current.names.primary_name = "Viewer-specific name".into();
+        profile.tx.send(Event::Header(profile.account_generation, Ok(Platform { components: Components { header: Some(current) } }))).unwrap();
+        profile.poll(&ctx);
+        assert!(!profile.header_loading);
+        let (_, output) = profile_frame(&mut profile, &ctx, 700.0, Vec::new());
+        assert!(output.shapes.iter().any(|shape| matches!(&shape.shape,
+            egui::Shape::Text(text) if text.galley.text() == "Viewer-specific name")));
+        profile.identity = None;
+        profile.errors.push("Roblox returned HTTP 429.".into());
+        assert!(matches!(click_profile(&mut profile, &ctx, 700.0, "View Avatar"), Some(Action::Avatar(1))));
+        click_profile(&mut profile, &ctx, 700.0, "Creations");
+        assert_eq!(profile.tab, Tab::Creations);
+        profile.tx.send(Event::Creations("Roblox".into(), Ok(CreationPage {
+            data: vec![Creation { id: 42, name: "Public experience".into(), description: String::new(), root_place: Some(Place { id: 99 }) }],
+            next_page_cursor: None,
+        }))).unwrap();
+        profile.sync_session(None);
+        assert!(profile.header.is_none());
+        profile.tx.send(Event::Header(profile.account_generation, Ok(Platform { components: Components { header: None } }))).unwrap();
+        profile.poll(&ctx);
+        assert_eq!(profile.header_error.as_deref(), Some("Profile information is unavailable."));
+        assert_eq!(profile.creations.games[0].creator, "Roblox");
+    }
+
+    #[test]
+    #[ignore = "uses live public Roblox APIs"]
+    fn live_platform_header_decodes_without_login() {
+        let header = platform(None, 1).unwrap().components.header.unwrap();
+        assert_eq!(header.names.username, "Roblox");
+        assert_eq!(header.names.primary_name, "Roblox");
+        assert!(header.is_verified);
+        assert!(header.counts.followers_count > 0);
     }
 
     #[test]
