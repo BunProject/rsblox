@@ -15,8 +15,6 @@ struct Identity {
     id: u64,
     name: String,
     display_name: String,
-    description: String,
-    created: String,
     is_banned: bool,
     has_verified_badge: bool,
 }
@@ -24,12 +22,82 @@ struct Identity {
 const PLATFORM_URL: &str = "https://apis.roblox.com/profile-platform-api/v1/profiles/get";
 
 #[derive(Deserialize)]
-struct Platform { components: Components }
+#[serde(rename_all = "camelCase")]
+struct Platform { component_ordering: Vec<Component>, components: Components }
 
-#[derive(Deserialize)]
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
+enum Component {
+    UserProfileHeader, About, CurrentlyWearing, Experiences, ProfileBackground,
+    #[serde(other)] Other,
+}
+
+#[derive(Default, Deserialize)]
+#[serde(rename_all = "PascalCase")]
 struct Components {
     #[serde(rename = "UserProfileHeader")]
     header: Option<Header>,
+    about: Option<About>,
+    currently_wearing: Option<CurrentlyWearing>,
+    experiences: Option<FeaturedExperiences>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct About { description: Option<String>, join_date_time: Option<String> }
+
+#[derive(Deserialize)]
+struct CurrentlyWearing { assets: Vec<ItemRef> }
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct FeaturedExperiences { experiences: Vec<UniverseRef> }
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct UniverseRef { universe_id: u64 }
+
+#[derive(Clone, Copy, Deserialize, serde::Serialize, PartialEq, Eq)]
+enum ItemType { Asset, Bundle }
+
+#[derive(Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ItemRef { asset_id: u64, item_type: ItemType }
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Item {
+    id: u64,
+    item_type: ItemType,
+    name: String,
+    price: Option<u64>,
+    lowest_resale_price: Option<u64>,
+    #[serde(default)] is_off_sale: bool,
+}
+
+impl Item {
+    fn image_key(&self) -> crate::avatar_api::ImageKey {
+        match self.item_type {
+            ItemType::Asset => crate::avatar_api::ImageKey::Asset(self.id),
+            ItemType::Bundle => crate::avatar_api::ImageKey::Bundle(self.id),
+        }
+    }
+
+    fn compare_worn(a: &Self, b: &Self) -> std::cmp::Ordering {
+        let a_price = a.price.or(a.lowest_resale_price).unwrap_or(0);
+        let b_price = b.price.or(b.lowest_resale_price).unwrap_or(0);
+        a.is_off_sale.cmp(&b.is_off_sale)
+            .then_with(|| (a_price == 0).cmp(&(b_price == 0)))
+            .then_with(|| b_price.cmp(&a_price))
+            .then_with(|| a.id.cmp(&b.id))
+    }
+}
+
+#[derive(Default)]
+struct Wearing {
+    items: Vec<Item>,
+    requested: bool,
+    loading: bool,
+    error: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -70,13 +138,32 @@ impl Counts {
 fn platform(session: Option<&RobloxSession>, user: u64) -> Result<Platform> {
     let body = serde_json::json!({
         "profileId": user, "profileType": "User",
-        "components": [{"component": "UserProfileHeader"}],
-        "includeComponentOrdering": false,
+        "components": [{"component": "UserProfileHeader"}, {"component": "About"},
+            {"component": "CurrentlyWearing"}, {"component": "Experiences"}, {"component": "ProfileBackground"}],
+        "includeComponentOrdering": true,
     });
     match session {
         Some(session) => crate::diagnostics::decode(session.post(PLATFORM_URL, &body)?, PLATFORM_URL),
         None => crate::avatar_api::public_post_json(PLATFORM_URL, &body),
     }
+}
+
+fn wearing_items(session: Option<&RobloxSession>, references: &[ItemRef]) -> Result<Vec<Item>> {
+    #[derive(Deserialize)]
+    struct Items { data: Vec<Item> }
+    let mut items = Vec::new();
+    for chunk in references.chunks(50) {
+        let body = serde_json::json!({ "items": chunk.iter().map(|item|
+            serde_json::json!({"id": item.asset_id, "itemType": item.item_type})).collect::<Vec<_>>() });
+        let url = "https://catalog.roblox.com/v1/catalog/items/details";
+        let page: Items = match session {
+            Some(session) => crate::diagnostics::decode(session.post(url, &body)?, url),
+            None => crate::avatar_api::public_post_json(url, &body),
+        }?;
+        items.extend(page.data);
+    }
+    items.sort_by(Item::compare_worn);
+    Ok(items)
 }
 
 #[derive(Deserialize)]
@@ -106,6 +193,9 @@ pub(crate) enum Action { Back, Avatar(u64), Experience(u64), Profile(u64), Login
 enum Event {
     Identity(Result<Identity>),
     Header(u64, Result<Platform>),
+    Wearing(u64, Result<Vec<Item>>),
+    Featured(u64, Result<Vec<catalog::Experience>>),
+    ItemImages(u64, Result<Vec<(crate::avatar_api::ImageKey, egui::ColorImage)>>),
     Portrait(Option<egui::ColorImage>),
     Creations(String, Result<CreationPage>),
     People(u64, Result<PeoplePage>),
@@ -121,6 +211,17 @@ pub(crate) struct Profile {
     header_requested: bool,
     header_error: Option<String>,
     account_generation: u64,
+    component_ordering: Vec<Component>,
+    sections: Components,
+    wearing: Wearing,
+    featured: catalog::Feed,
+    featured_requested: bool,
+    featured_loading: bool,
+    featured_error: Option<String>,
+    item_images: HashMap<crate::avatar_api::ImageKey, egui::TextureHandle>,
+    item_images_requested: std::collections::HashSet<crate::avatar_api::ImageKey>,
+    item_images_loading: usize,
+    item_images_error: Option<String>,
     portrait: Option<egui::TextureHandle>,
     loading: bool,
     portrait_loading: bool,
@@ -153,6 +254,10 @@ impl Profile {
             scroll_namespace: egui::Id::new(uuid::Uuid::new_v4()),
             user: None, identity: None, header: None, header_loading: false, header_requested: false,
             header_error: None, account_generation: 0, portrait: None,
+            component_ordering: Vec::new(), sections: Components::default(), wearing: Wearing::default(),
+            featured: catalog::Feed::new(offline), featured_requested: false, featured_loading: false, featured_error: None,
+            item_images: HashMap::new(), item_images_requested: std::collections::HashSet::new(),
+            item_images_loading: 0, item_images_error: None,
             loading: false, portrait_loading: false, tab: Tab::About, errors: Vec::new(),
             creations: catalog::Feed::new(offline), creations_requested: false,
             creations_loading: false, creations_error: None, cursor: None,
@@ -183,7 +288,7 @@ impl Profile {
     }
 
     pub fn busy(&self) -> bool {
-        self.people_loading || self.people_images_loading > 0 || self.loading || self.header_loading || self.portrait_loading || self.creations_loading || self.creations.pending_images > 0
+        self.wearing.loading || self.featured_loading || self.featured.pending_images > 0 || self.item_images_loading > 0 || self.people_loading || self.people_images_loading > 0 || self.loading || self.header_loading || self.portrait_loading || self.creations_loading || self.creations.pending_images > 0
     }
 
     pub fn user_id(&self) -> Option<u64> { self.user }
@@ -204,15 +309,30 @@ impl Profile {
         self.people_textures.clear();
     }
 
+    fn clear_platform(&mut self) {
+        self.account_generation += 1;
+        self.header = None;
+        self.header_error = None;
+        self.component_ordering.clear();
+        self.sections = Components::default();
+        self.wearing = Wearing::default();
+        self.featured = catalog::Feed::new(self.offline);
+        self.featured_requested = false;
+        self.featured_loading = false;
+        self.featured_error = None;
+        self.item_images.clear();
+        self.item_images_requested.clear();
+        self.item_images_loading = 0;
+        self.item_images_error = None;
+    }
+
     pub fn sync_session(&mut self, session: Option<Arc<RobloxSession>>) {
         if matches!((&self.session, &session), (Some(current), Some(next)) if Arc::ptr_eq(current, next))
             || (self.session.is_none() && session.is_none()) { return; }
         self.session = session;
-        self.account_generation += 1;
-        self.header = None;
+        self.clear_platform();
         self.header_loading = false;
         self.header_requested = false;
-        self.header_error = None;
         self.reset_people();
     }
 
@@ -223,21 +343,62 @@ impl Profile {
         self.reset_people();
     }
 
-    pub fn close_social(&mut self) -> bool {
-        if !matches!(self.tab, Tab::People(_)) { return false; }
-        self.tab = self.social_return;
+    pub fn close_drilldown(&mut self) -> bool {
+        match self.tab {
+            Tab::People(_) => self.tab = self.social_return,
+            Tab::Creations => self.tab = Tab::About,
+            _ => return false,
+        }
         true
     }
 
     fn load_header(&mut self, ctx: &egui::Context) {
         let Some(user) = self.user else { return; };
         if self.offline || self.header_loading { return; }
+        self.clear_platform();
         self.header_requested = true;
         self.header_loading = true;
-        self.header_error = None;
         let (tx, ctx, generation, session) = (self.tx.clone(), ctx.clone(), self.account_generation, self.session.clone());
         std::thread::spawn(move || {
             let _ = tx.send(Event::Header(generation, platform(session.as_deref(), user)));
+            ctx.request_repaint();
+        });
+    }
+
+    fn load_wearing(&mut self, ctx: &egui::Context) {
+        if self.offline { return; }
+        self.wearing.requested = true;
+        self.wearing.loading = true;
+        self.wearing.error = None;
+        let references = self.sections.currently_wearing.as_ref().unwrap().assets.clone();
+        let (tx, ctx, generation, session) = (self.tx.clone(), ctx.clone(), self.account_generation, self.session.clone());
+        std::thread::spawn(move || {
+            let _ = tx.send(Event::Wearing(generation, wearing_items(session.as_deref(), &references)));
+            ctx.request_repaint();
+        });
+    }
+
+    fn load_featured(&mut self, ctx: &egui::Context) {
+        if self.offline { return; }
+        self.featured_requested = true;
+        self.featured_loading = true;
+        self.featured_error = None;
+        let ids: Vec<_> = self.sections.experiences.as_ref().unwrap().experiences.iter().map(|game| game.universe_id).collect();
+        let (tx, ctx, generation) = (self.tx.clone(), ctx.clone(), self.account_generation);
+        std::thread::spawn(move || {
+            let _ = tx.send(Event::Featured(generation, catalog::experiences(&ids)));
+            ctx.request_repaint();
+        });
+    }
+
+    fn request_item_images(&mut self, ctx: &egui::Context, keys: Vec<crate::avatar_api::ImageKey>) {
+        if self.offline || self.item_images_loading > 0 { return; }
+        let keys: Vec<_> = keys.into_iter().filter(|key| self.item_images_requested.insert(*key)).collect();
+        if keys.is_empty() { return; }
+        self.item_images_loading += 1;
+        let (tx, ctx, generation) = (self.tx.clone(), ctx.clone(), self.account_generation);
+        std::thread::spawn(move || {
+            let _ = tx.send(Event::ItemImages(generation, crate::avatar_api::thumbnails(&keys)));
             ctx.request_repaint();
         });
     }
@@ -289,11 +450,39 @@ impl Profile {
                     if generation != self.account_generation { continue; }
                     self.header_loading = false;
                     match result {
-                        Ok(platform) => {
-                            self.header = platform.components.header;
+                        Ok(mut platform) => {
+                            self.header = platform.components.header.take();
+                            self.component_ordering = platform.component_ordering;
+                            self.sections = platform.components;
                             if self.header.is_none() { self.header_error = Some("Profile information is unavailable.".into()); }
                         }
                         Err(error) => self.header_error = Some(error),
+                    }
+                }
+                Event::Wearing(generation, result) => {
+                    if generation != self.account_generation { continue; }
+                    self.wearing.loading = false;
+                    match result {
+                        Ok(items) => self.wearing.items = items,
+                        Err(error) => self.wearing.error = Some(error),
+                    }
+                }
+                Event::Featured(generation, result) => {
+                    if generation != self.account_generation { continue; }
+                    self.featured_loading = false;
+                    match result {
+                        Ok(games) => self.featured.games = games,
+                        Err(error) => self.featured_error = Some(error),
+                    }
+                }
+                Event::ItemImages(generation, result) => {
+                    if generation != self.account_generation { continue; }
+                    self.item_images_loading -= 1;
+                    match result {
+                        Ok(images) => for (key, image) in images {
+                            self.item_images.insert(key, ctx.load_texture(format!("profile-item-{key:?}"), image, Default::default()));
+                        },
+                        Err(error) => self.item_images_error = Some(error),
                     }
                 }
                 Event::Portrait(image) => {
@@ -352,6 +541,7 @@ impl Profile {
             }
         }
         self.creations.poll(ctx);
+        self.featured.poll(ctx);
     }
 
     fn show_people(&mut self, ui: &mut egui::Ui, list: SocialList) -> Option<Action> {
@@ -401,25 +591,8 @@ impl Profile {
         action
     }
 
-    pub fn show(&mut self, ui: &mut egui::Ui, session: Option<&Arc<RobloxSession>>) -> Option<Action> {
+    fn show_header(&mut self, ui: &mut egui::Ui, session: Option<&Arc<RobloxSession>>) -> Option<Action> {
         let mut action = None;
-        ui.horizontal(|ui| {
-            if ui.button("‹ Back").clicked() { action = Some(Action::Back); }
-            if ui.add_enabled(!self.offline && !self.loading, egui::Button::new("Refresh")).clicked() {
-                match self.tab {
-                    Tab::People(_) => self.reset_people(),
-                    _ => if let Some(user) = self.user { self.open(ui.ctx(), user); },
-                }
-            }
-        });
-        ui.add_space(20.0);
-        if self.loading { ui.spinner(); }
-        if self.offline { ui.label("You're offline."); }
-        for error in &self.errors { ui.colored_label(ui.visuals().error_fg_color, error); }
-        if let Some(error) = &self.header_error {
-            ui.colored_label(ui.visuals().error_fg_color, error);
-            if ui.add_enabled(!self.offline, egui::Button::new("Retry profile")).clicked() { self.load_header(ui.ctx()); }
-        }
         let mut social = None;
         let (user, display_name, username, verified) = match (&self.header, &self.identity) {
             (Some(header), _) => (header.user_id, &header.names.primary_name, &header.names.username, header.is_verified),
@@ -445,10 +618,7 @@ impl Profile {
                     }
                 });
                 ui.label(RichText::new(format!("@{username}")).color(style::colors(ui.ctx()).muted));
-                if unavailable {
-                    ui.label("Account unavailable");
-                    return;
-                }
+                if unavailable { ui.label("Account unavailable"); return; }
                 ui.add_space(8.0);
                 ui.horizontal_wrapped(|ui| {
                     for list in SocialList::ALL {
@@ -458,30 +628,102 @@ impl Profile {
                     }
                 });
                 ui.add_space(8.0);
-                if self.header_loading { ui.spinner(); }
-                let own = session.is_some_and(|session| session.profile.id == user);
-                if ui.button(if own { "Edit Avatar" } else { "View Avatar" }).clicked() { action = Some(Action::Avatar(user)); }
+                let label = match session.is_some_and(|session| session.profile.id == user) {
+                    true => "Edit Avatar", false => "View Avatar",
+                };
+                if ui.button(label).clicked() { action = Some(Action::Avatar(user)); }
             });
         });
-        if unavailable { return action; }
         if let Some(list) = social { self.open_social(list); }
-        ui.add_space(24.0);
-        ui.horizontal(|ui| {
-            if ui.selectable_label(self.tab == Tab::About, "About").clicked() { self.tab = Tab::About; }
-            if ui.selectable_label(self.tab == Tab::Creations, "Creations").clicked() { self.tab = Tab::Creations; }
-        });
-        ui.separator();
-        if let Tab::People(list) = self.tab { return self.show_people(ui, list).or(action); }
-        if self.tab == Tab::About {
-            let Some(identity) = self.identity.as_ref() else { return action; };
-            ui.add_space(12.0);
-            ui.label(style::bold("About", 22.0));
-            ui.label(&identity.description);
-            ui.add_space(24.0);
-            ui.label(style::bold("Join Date", 18.0));
-            ui.label(identity.created.split('T').next().unwrap_or(&identity.created));
-            return action;
+        action
+    }
+
+    fn show_wearing(&mut self, ui: &mut egui::Ui) {
+        if !self.wearing.requested { self.load_wearing(ui.ctx()); }
+        ui.label(style::bold("Currently Wearing", 22.0));
+        if self.wearing.loading { ui.spinner(); }
+        if let Some(error) = &self.wearing.error {
+            ui.colored_label(ui.visuals().error_fg_color, error);
+            if ui.add_enabled(!self.offline, egui::Button::new("Retry items")).clicked() { self.load_wearing(ui.ctx()); }
         }
+        let images = self.wearing.items.iter().map(Item::image_key).collect();
+        egui::ScrollArea::horizontal().id_salt(self.scroll_namespace.with("wearing")).show(ui, |ui| {
+            ui.horizontal(|ui| {
+                for item in &self.wearing.items {
+                    let (rect, response) = ui.allocate_exact_size(Vec2::new(150.0, 234.0), egui::Sense::hover());
+                    let cover = egui::Rect::from_min_size(rect.min, Vec2::splat(150.0));
+                    let unavailable = self.item_images_requested.contains(&item.image_key()) && self.item_images_loading == 0 && !self.item_images.contains_key(&item.image_key());
+                    crate::artwork(ui, cover, self.item_images.get(&item.image_key()), unavailable);
+                    let painter = ui.painter().with_clip_rect(rect);
+                    let mut name = egui::text::LayoutJob::simple(item.name.clone(), egui::FontId::proportional(16.0), style::colors(ui.ctx()).text, 150.0);
+                    name.wrap.max_rows = 2;
+                    name.wrap.break_anywhere = false;
+                    let galley = painter.layout_job(name);
+                    painter.galley(cover.left_bottom() + Vec2::new(0.0, 8.0), galley, style::colors(ui.ctx()).text);
+                    let price = match (item.is_off_sale, item.price.or(item.lowest_resale_price)) {
+                        (true, _) => "Off Sale".into(),
+                        (false, Some(0)) => "Free".into(),
+                        (false, Some(price)) => format!("R$ {price}"),
+                        _ => String::new(),
+                    };
+                    if !price.is_empty() {
+                        painter.text(rect.left_bottom() - Vec2::new(0.0, 8.0), egui::Align2::LEFT_BOTTOM, price, egui::FontId::proportional(16.0), style::colors(ui.ctx()).muted);
+                    }
+                    response.on_hover_text(match unavailable {
+                        true => format!("{}\nImage unavailable", item.name), false => item.name.clone(),
+                    });
+                }
+            });
+        });
+        self.request_item_images(ui.ctx(), images);
+        if let Some(error) = &self.item_images_error { ui.colored_label(ui.visuals().error_fg_color, error); }
+        if self.item_images_loading > 0 { ui.spinner(); }
+        let missing_image = self.item_images_requested.iter().any(|key| !self.item_images.contains_key(key));
+        if self.item_images_loading == 0 && missing_image && ui.add_enabled(!self.offline, egui::Button::new("Retry images")).clicked() {
+            self.item_images_requested.retain(|key| self.item_images.contains_key(key));
+            self.item_images_error = None;
+        }
+        if self.wearing.requested && !self.wearing.loading && self.wearing.error.is_none() && self.wearing.items.is_empty() {
+            ui.label("Items unavailable.");
+            if ui.add_enabled(!self.offline, egui::Button::new("Retry items")).clicked() { self.load_wearing(ui.ctx()); }
+        }
+    }
+
+    fn show_featured(&mut self, ui: &mut egui::Ui) -> Option<Action> {
+        if !self.featured_requested { self.load_featured(ui.ctx()); }
+        let mut action = None;
+        ui.horizontal(|ui| {
+            ui.label(style::bold("Experiences", 22.0));
+            if ui.button("View All").clicked() { self.tab = Tab::Creations; }
+        });
+        if self.featured_loading { ui.spinner(); }
+        if self.featured_requested && !self.featured_loading && self.featured_error.is_none() && self.featured.games.is_empty() {
+            let empty = self.sections.experiences.as_ref().unwrap().experiences.is_empty();
+            ui.label(match empty { true => "No experiences to display.", false => "Experiences unavailable." });
+            if !empty && ui.add_enabled(!self.offline, egui::Button::new("Retry experiences")).clicked() { self.load_featured(ui.ctx()); }
+        }
+        if let Some(error) = &self.featured_error {
+            ui.colored_label(ui.visuals().error_fg_color, error);
+            if ui.add_enabled(!self.offline, egui::Button::new("Retry experiences")).clicked() { self.load_featured(ui.ctx()); }
+        }
+        egui::ScrollArea::horizontal().id_salt(self.scroll_namespace.with("featured")).show(ui, |ui| {
+            ui.horizontal_top(|ui| {
+                for index in 0..self.featured.games.len() {
+                    let game = self.featured.games[index].clone();
+                    let response = crate::game_card(ui, &game, self.featured.textures.get(&game.universe_id), self.featured.image_unavailable(game.universe_id), 180.0);
+                    if ui.is_rect_visible(response.rect) { self.featured.want_image(game.universe_id); }
+                    if response.clicked() { action = Some(Action::Experience(game.universe_id)); }
+                }
+            });
+        });
+        self.featured.fetch_images(ui.ctx());
+        for error in &self.featured.errors { ui.colored_label(ui.visuals().error_fg_color, error); }
+        action
+    }
+
+    fn show_creations(&mut self, ui: &mut egui::Ui) -> Option<Action> {
+        let mut action = None;
+        ui.label(style::bold("Creations", 22.0));
         if !self.creations_requested { self.load_creations(ui.ctx()); }
         if let Some(error) = &self.creations_error {
             ui.colored_label(ui.visuals().error_fg_color, error);
@@ -509,6 +751,64 @@ impl Profile {
         self.creations.fetch_images(ui.ctx());
         action
     }
+
+    pub fn show(&mut self, ui: &mut egui::Ui, session: Option<&Arc<RobloxSession>>) -> Option<Action> {
+        let mut action = None;
+        ui.horizontal(|ui| {
+            if ui.button("‹ Back").clicked() { action = Some(Action::Back); }
+            if ui.add_enabled(!self.offline && !self.loading, egui::Button::new("Refresh")).clicked() {
+                match self.tab {
+                    Tab::People(_) => self.reset_people(),
+                    _ => if let Some(user) = self.user { self.open(ui.ctx(), user); },
+                }
+            }
+        });
+        ui.add_space(20.0);
+        if self.loading || self.header_loading { ui.spinner(); }
+        if self.offline { ui.label("You're offline."); }
+        for error in &self.errors { ui.colored_label(ui.visuals().error_fg_color, error); }
+        if let Some(error) = &self.header_error {
+            ui.colored_label(ui.visuals().error_fg_color, error);
+            if ui.add_enabled(!self.offline, egui::Button::new("Retry profile")).clicked() { self.load_header(ui.ctx()); }
+        }
+        let tab = self.tab;
+        if self.identity.as_ref().is_some_and(|identity| identity.is_banned) {
+            return self.show_header(ui, session).or(action);
+        }
+        if self.component_ordering.is_empty() || tab != Tab::About {
+            action = self.show_header(ui, session).or(action);
+            ui.add_space(24.0);
+        }
+        if let Tab::People(list) = tab { return self.show_people(ui, list).or(action); }
+        if tab == Tab::Creations { return self.show_creations(ui).or(action); }
+        for component in self.component_ordering.clone() {
+            match component {
+                Component::UserProfileHeader => {
+                    action = self.show_header(ui, session).or(action);
+                }
+                Component::About if self.sections.about.is_some() => {
+                    let about = self.sections.about.as_ref().unwrap();
+                    ui.label(style::bold("About", 22.0));
+                    ui.label(about.description.as_deref().filter(|description| !description.is_empty()).unwrap_or("No bio yet."));
+                    if let Some(year) = about.join_date_time.as_deref().and_then(|date| date.get(..4))
+                        .filter(|year| year.bytes().all(|digit| digit.is_ascii_digit())) {
+                        ui.add_space(24.0);
+                        ui.label(style::bold("Statistics", 22.0));
+                        ui.label(format!("Joined in {year}"));
+                    }
+                },
+                Component::CurrentlyWearing if self.sections.currently_wearing.as_ref().is_some_and(|wearing| !wearing.assets.is_empty()) => {
+                    self.show_wearing(ui);
+                },
+                Component::Experiences if self.sections.experiences.is_some() => {
+                    action = self.show_featured(ui).or(action);
+                },
+                _ => continue,
+            }
+            ui.add_space(24.0);
+        }
+        action
+    }
 }
 
 #[cfg(test)]
@@ -518,7 +818,6 @@ mod tests {
     fn identity() -> Identity {
         Identity {
             id: 1, name: "Roblox".into(), display_name: "Roblox".into(),
-            description: "Welcome to the Roblox profile!".into(), created: "2006-02-27T21:06:40.3Z".into(),
             is_banned: false, has_verified_badge: true,
         }
     }
@@ -531,6 +830,10 @@ mod tests {
                 is_friends_count_enabled: enabled, is_followers_count_enabled: enabled,
                 is_followings_count_enabled: enabled },
         }
+    }
+
+    fn snapshot(header: Option<Header>) -> Platform {
+        Platform { component_ordering: vec![Component::UserProfileHeader], components: Components { header, ..Default::default() } }
     }
 
     fn profile_frame(profile: &mut Profile, ctx: &egui::Context, width: f32, events: Vec<egui::Event>) -> (Option<Action>, egui::FullOutput) {
@@ -631,7 +934,7 @@ mod tests {
         assert!(texts(&output).contains("Roblox returned HTTP 403."));
         assert!(texts(&output).contains("Retry"));
         assert!(!texts(&output).contains("Not following anyone."));
-        assert!(profile.close_social());
+        assert!(profile.close_drilldown());
         assert!(profile.tab == Tab::Creations);
         profile.sync_session(None);
         assert!(profile.session.is_none());
@@ -716,7 +1019,7 @@ mod tests {
         profile.open(&ctx, 1);
         let previous = profile.tx.clone();
         profile.open(&ctx, 156);
-        assert!(previous.send(Event::Header(0, Ok(Platform { components: Components { header: Some(header(Some(true))) } }))).is_err());
+        assert!(previous.send(Event::Header(0, Ok(snapshot(Some(header(Some(true))))))).is_err());
         profile.poll(&ctx);
         assert_eq!(profile.user, Some(156));
         assert!(profile.header.is_none());
@@ -796,7 +1099,7 @@ mod tests {
                     let (count, _) = profile.header.as_ref().unwrap().counts.row(list);
                     click_profile(&mut profile, &ctx, width, &format!("{count} {}", list.label()));
                     assert_eq!(profile.tab, Tab::People(list));
-                    profile.close_social();
+                    profile.close_drilldown();
                 }
             }
         }
@@ -805,7 +1108,7 @@ mod tests {
         assert!(profile.header.is_none());
         assert!(!profile.header_requested);
         profile.header_loading = true;
-        profile.tx.send(Event::Header(generation, Ok(Platform { components: Components { header: Some(header(Some(true))) } }))).unwrap();
+        profile.tx.send(Event::Header(generation, Ok(snapshot(Some(header(Some(true))))))).unwrap();
         profile.tx.send(Event::Header(generation, Err("Old account error".into()))).unwrap();
         profile.poll(&ctx);
         assert!(profile.header.is_none());
@@ -813,7 +1116,7 @@ mod tests {
         assert!(profile.header_loading);
         let mut current = header(Some(false));
         current.names.primary_name = "Viewer-specific name".into();
-        profile.tx.send(Event::Header(profile.account_generation, Ok(Platform { components: Components { header: Some(current) } }))).unwrap();
+        profile.tx.send(Event::Header(profile.account_generation, Ok(snapshot(Some(current))))).unwrap();
         profile.poll(&ctx);
         assert!(!profile.header_loading);
         let (_, output) = profile_frame(&mut profile, &ctx, 700.0, Vec::new());
@@ -822,7 +1125,9 @@ mod tests {
         profile.identity = None;
         profile.errors.push("Roblox returned HTTP 429.".into());
         assert!(matches!(click_profile(&mut profile, &ctx, 700.0, "View Avatar"), Some(Action::Avatar(1))));
-        click_profile(&mut profile, &ctx, 700.0, "Creations");
+        profile.component_ordering.push(Component::Experiences);
+        profile.sections.experiences = Some(FeaturedExperiences { experiences: Vec::new() });
+        click_profile(&mut profile, &ctx, 700.0, "View All");
         assert_eq!(profile.tab, Tab::Creations);
         profile.tx.send(Event::Creations("Roblox".into(), Ok(CreationPage {
             data: vec![Creation { id: 42, name: "Public experience".into(), description: String::new(), root_place: Some(Place { id: 99 }) }],
@@ -830,10 +1135,158 @@ mod tests {
         }))).unwrap();
         profile.sync_session(None);
         assert!(profile.header.is_none());
-        profile.tx.send(Event::Header(profile.account_generation, Ok(Platform { components: Components { header: None } }))).unwrap();
+        profile.tx.send(Event::Header(profile.account_generation, Ok(snapshot(None)))).unwrap();
         profile.poll(&ctx);
         assert_eq!(profile.header_error.as_deref(), Some("Profile information is unavailable."));
         assert_eq!(profile.creations.games[0].creator, "Roblox");
+    }
+
+    #[test]
+    fn ordered_components_use_service_presence_and_keep_real_navigation() {
+        for width in [480.0, 700.0, 1440.0] {
+            for theme in [egui::ThemePreference::Dark, egui::ThemePreference::Light] {
+                let ctx = egui::Context::default();
+                crate::style::install(&ctx);
+                ctx.set_theme(theme);
+                let mut profile = Profile::new(true);
+                profile.open(&ctx, 1);
+                let mut platform = snapshot(Some(header(Some(true))));
+                platform.component_ordering = vec![Component::Experiences, Component::CurrentlyWearing, Component::UserProfileHeader, Component::About];
+                platform.components.about = Some(About { description: Some("Biography from ProfilePlatform".into()), join_date_time: Some("2006-02-27T21:06:40.3Z".into()) });
+                platform.components.currently_wearing = Some(CurrentlyWearing { assets: vec![ItemRef { asset_id: 607702162, item_type: ItemType::Asset }] });
+                platform.components.experiences = Some(FeaturedExperiences { experiences: vec![UniverseRef { universe_id: 1686885941 }] });
+                profile.tx.send(Event::Header(0, Ok(platform))).unwrap();
+                profile.poll(&ctx);
+                profile.wearing.requested = true;
+                profile.wearing.items = serde_json::from_value(serde_json::json!([
+                    {"id":607702162,"itemType":"Asset","name":"Roblox Baseball Cap","price":0}
+                ])).unwrap();
+                profile.featured_requested = true;
+                profile.featured.games = catalog::test_experiences();
+                let overview = profile.scroll_id();
+                profile_frame(&mut profile, &ctx, width, Vec::new());
+                let (_, output) = profile_frame(&mut profile, &ctx, width, Vec::new());
+                let position = |label| output.shapes.iter().find_map(|shape| match &shape.shape {
+                    egui::Shape::Text(text) if text.galley.text() == label => Some(text.pos.y),
+                    _ => None,
+                }).unwrap_or_else(|| panic!("Missing component text: {label} at {width}"));
+                assert!(position("Experiences") < position("Currently Wearing"));
+                assert!(position("Currently Wearing") < position("Roblox"));
+                assert!(position("Roblox") < position("About"));
+                position("Biography from ProfilePlatform");
+                profile.component_ordering.rotate_right(1);
+                let (_, about) = profile_frame(&mut profile, &ctx, width, Vec::new());
+                assert!(about.shapes.iter().any(|shape| matches!(&shape.shape, egui::Shape::Text(text) if text.galley.text() == "Joined in 2006")));
+                profile.component_ordering.rotate_left(1);
+                assert!(matches!(click_profile(&mut profile, &ctx, width, "Blox Fruits"), Some(Action::Experience(994732206))));
+                click_profile(&mut profile, &ctx, width, "View All");
+                assert_eq!(profile.tab, Tab::Creations);
+                assert_ne!(profile.scroll_id(), overview);
+                assert!(profile.close_drilldown());
+                assert_eq!(profile.scroll_id(), overview);
+                assert_eq!(profile.featured.games.len(), catalog::test_experiences().len());
+                profile.sections.about = None;
+                profile.sections.currently_wearing = None;
+                profile.sections.experiences = None;
+                let (_, output) = profile_frame(&mut profile, &ctx, width, Vec::new());
+                let labels: Vec<_> = output.shapes.iter().filter_map(|shape| match &shape.shape {
+                    egui::Shape::Text(text) => Some(text.galley.text()), _ => None,
+                }).collect();
+                assert!(!labels.contains(&"About"));
+                assert!(!labels.contains(&"Currently Wearing"));
+                assert!(!labels.contains(&"Experiences"));
+                assert!(!labels.contains(&"No experiences to display."));
+            }
+        }
+    }
+
+    #[test]
+    fn viewer_content_and_item_images_reject_old_account_results() {
+        let ctx = egui::Context::default();
+        let mut profile = Profile::new(true);
+        profile.open(&ctx, 1);
+        let generation = profile.account_generation;
+        profile.component_ordering = vec![Component::About];
+        profile.sections.about = Some(About { description: Some("Old viewer biography".into()), join_date_time: None });
+        profile.wearing.requested = true;
+        profile.wearing.loading = true;
+        profile.featured_requested = true;
+        profile.featured_loading = true;
+        profile.featured.games = catalog::test_experiences();
+        profile.item_images_loading = 1;
+        let key = crate::avatar_api::ImageKey::Asset(607702162);
+        profile.item_images_requested.insert(key);
+        profile.offline = false;
+        profile.request_item_images(&ctx, vec![crate::avatar_api::ImageKey::Bundle(311)]);
+        assert!(!profile.item_images_requested.contains(&crate::avatar_api::ImageKey::Bundle(311)));
+        assert_eq!(profile.item_images_loading, 1);
+        profile.offline = true;
+        profile.sync_session(Some(test_session()));
+        for result in [Ok(Vec::new()), Err("Old wearing failure".into())] {
+            profile.tx.send(Event::Wearing(generation, result)).unwrap();
+        }
+        profile.tx.send(Event::Featured(generation, Ok(catalog::test_experiences()))).unwrap();
+        profile.tx.send(Event::Featured(generation, Err("Old experiences failure".into()))).unwrap();
+        profile.tx.send(Event::ItemImages(generation, Ok(vec![(key, egui::ColorImage::filled([1, 1], egui::Color32::RED))]))).unwrap();
+        profile.tx.send(Event::ItemImages(generation, Err("Old image failure".into()))).unwrap();
+        profile.poll(&ctx);
+        assert!(profile.component_ordering.is_empty());
+        assert!(profile.sections.about.is_none());
+        assert!(profile.wearing.items.is_empty() && !profile.wearing.loading && !profile.wearing.requested);
+        assert!(profile.wearing.error.is_none());
+        assert!(profile.featured.games.is_empty() && !profile.featured_loading && !profile.featured_requested);
+        assert!(profile.featured_error.is_none());
+        assert!(profile.item_images.is_empty() && profile.item_images_requested.is_empty());
+        assert_eq!(profile.item_images_loading, 0);
+        assert!(profile.item_images_error.is_none());
+        profile.item_images_loading = 1;
+        profile.tx.send(Event::ItemImages(profile.account_generation, Ok(vec![(key, egui::ColorImage::filled([1, 1], egui::Color32::GREEN))]))).unwrap();
+        profile.poll(&ctx);
+        assert!(profile.item_images.contains_key(&key));
+        assert_eq!(profile.item_images_loading, 0);
+        profile.clear_platform();
+        assert!(profile.item_images.is_empty());
+        assert!(profile.account_generation > generation);
+        profile_frame(&mut profile, &ctx, 700.0, Vec::new());
+    }
+
+    #[test]
+    fn wearing_sort_matches_original_sale_price_and_numeric_id_rules() {
+        let item = |id, is_off_sale, price, lowest_resale_price| Item {
+            id, item_type: ItemType::Asset, name: "Item".into(), is_off_sale, price, lowest_resale_price,
+        };
+        let mut items = [item(7, false, Some(0), None), item(4, true, Some(1000), None),
+            item(6, false, Some(100), None), item(1, false, Some(0), Some(999)),
+            item(5, false, None, None), item(3, false, Some(100), Some(1)), item(2, false, None, Some(20))];
+        items.sort_by(Item::compare_worn);
+        assert_eq!(items.iter().map(|item| item.id).collect::<Vec<_>>(), [3, 6, 2, 1, 5, 7, 4]);
+        let bundle = Item { item_type: ItemType::Bundle, ..item(1, false, Some(0), None) };
+        assert_ne!(bundle.image_key(), items[3].image_key());
+    }
+
+    #[test]
+    #[ignore = "uses live public Roblox ProfilePlatform, catalog, games and CDN APIs"]
+    fn live_platform_content_catalog_and_images_decode_without_login() {
+        let platform = platform(None, 1).unwrap();
+        assert!(platform.component_ordering.contains(&Component::CurrentlyWearing));
+        assert!(platform.component_ordering.contains(&Component::Experiences));
+        let mut references = platform.components.currently_wearing.unwrap().assets;
+        assert!(!references.is_empty());
+        references.push(ItemRef { asset_id: 311, item_type: ItemType::Bundle });
+        let items = wearing_items(None, &references).unwrap();
+        assert!(!items.is_empty());
+        assert!(items.iter().all(|item| references.iter().any(|reference| reference.asset_id == item.id && reference.item_type == item.item_type)));
+        assert!(items.windows(2).all(|pair| Item::compare_worn(&pair[0], &pair[1]).is_le()));
+        let ids: Vec<_> = platform.components.experiences.unwrap().experiences.iter().rev().map(|game| game.universe_id).collect();
+        let games = catalog::experiences(&ids).unwrap();
+        assert!(!games.is_empty());
+        assert_eq!(games.iter().map(|game| game.universe_id).collect::<Vec<_>>(), ids);
+        let bundle = items.iter().find(|item| item.id == 311 && item.item_type == ItemType::Bundle).unwrap();
+        assert!(!bundle.name.is_empty());
+        let keys = [crate::avatar_api::ImageKey::Asset(607702162), bundle.image_key()];
+        let images = crate::avatar_api::thumbnails(&keys).unwrap();
+        assert_eq!(images.len(), 2);
+        assert!(keys.iter().all(|key| images.iter().any(|(image_key, image)| image_key == key && image.size[0] > 0 && image.size[1] > 0)));
     }
 
     #[test]

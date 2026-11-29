@@ -407,6 +407,21 @@ fn home(response: HomePage) -> Result<Page> {
         .filter_map(|id| games.remove(&id.to_string())).map(Experience::from).collect();
     Ok(page)
 }
+
+pub(crate) fn experiences(ids: &[u64]) -> Result<Vec<Experience>> {
+    let mut games = HashMap::new();
+    for chunk in ids.chunks(50) {
+        let ids = chunk.iter().map(u64::to_string).collect::<Vec<_>>().join(",");
+        let page: Envelope<Game> = public_json(&format!("https://games.roblox.com/v1/games?universeIds={ids}"))?;
+        games.extend(page.data.into_iter().map(|game| (game.id, Experience {
+            universe_id: game.id, place_id: game.root_place_id, name: game.name,
+            description: game.description, creator: game.creator.name,
+            playing: Some(game.playing), rating: None, genre: game.genre,
+        })));
+    }
+    Ok(ids.iter().filter_map(|id| games.remove(id)).collect())
+}
+
 #[derive(Deserialize)]
 struct Envelope<T> { data: Vec<T> }
 #[derive(Deserialize)]

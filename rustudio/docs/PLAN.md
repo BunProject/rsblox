@@ -27,16 +27,23 @@ Windows／Android 建置 [46232589302](https://github.com/BunProject/rsblox/acti
 ### 當前接續：原版 ProfilePlatform 資料、元件與操作條件
 
 - [ ] 串接原版 `POST apis.roblox.com/profile-platform-api/v1/profiles/get`，依 `componentOrdering` 和實際回傳元件補齊主內容，不用固定區塊冒充所有原版狀態。
-- [x] 先接上原版 header-only 請求，使用實際 primary name／username、verified 狀態與三種數量，沿用既有匿名／登入 transport、安全診斷及回應上限。
+- [x] 接上原版 header（最初採 header-only，現併入有序內容請求），使用實際 primary name／username、verified 狀態與三種數量，沿用既有匿名／登入 transport、安全診斷及回應上限。
 - [x] 接上 `isFriendsCountEnabled`／`isFollowersCountEnabled`／`isFollowingsCountEnabled`：明確 false 禁止點按，未知 header 顯示 `—` 並停用；依原版 #47143，缺席 enabled key 才採用 true。額外平台政策／變體仍需後續對照。
 - [ ] 依原版與服務共同允許的 Actions／contextual 操作接上真實行為、登入入口、不可用與確認狀態；不把單一 compiled flag 或服務 action 字串當成所有執行變體的證明。
 - [ ] 納入實際 CurrentlyWearing／Experiences／ProfileBackground 等資料；缺席元件與隱私限制不改成假內容或「空資料成功」。
-- [ ] 把整份 ProfilePlatform 回應當成檢視者相關資料處理，切換帳號時清除並丟棄舊回應，同時保留人物導覽與自己的 Avatar 草稿隔離。
+- [x] 依實際 `componentOrdering` 顯示已支援的 header／About／CurrentlyWearing／Experiences；缺席元件不產生標題、空資料訊息或空白區塊。
+- [x] 以原版 catalog items/details 讀取 Asset／Bundle 商品資料，套用原版售價／下架／ID 排序與真實縮圖；匿名 POST 使用實測必要的一次 CSRF 換票，保留驗證挑戰與 HTTPS 邊界。
+- [x] 精選 Experiences 保留服務 universe 順序，連至站內遊戲詳情；View All 進入既有公開作品分頁，返回主內容時保留人物、分頁與捲動身分。
+- [x] About 僅在服務實際提供元件時顯示其 description／joinDateTime，不再以獨立 Users biography 填補缺席元件。
+- [ ] 非空 ProfileBackground 的原版 wrapper、About 社交連結／名稱歷史、商品 inspect／buy 條件與操作。
+- [x] 把整份 ProfilePlatform 回應當成檢視者相關資料處理，切換帳號時清除並丟棄舊回應，同時保留人物導覽與自己的 Avatar 草稿隔離。
 - [x] 已接入的 header 採帳號 generation，切換 session 立即清除名字／計數／錯誤／請求狀態；歷史 Profile 同樣清除。公開 Users 請求失敗不再遮掉已成功載入的 ProfilePlatform header 與 Avatar／作品導覽。
 
-原版 #21 proto #46222／#46223 定義只讀 POST 與 request body，#46226／#46349 定義 User header／actions／about 的 component 請求，#35121 定義元件、動作與 social-count enabled keys。實際匿名 user 1 請求已回 HTTP 200：header 含真實三種數量、viewerRelationship，且三種計數的 enabled flag 都為 false；完整 component 請求回傳 ProfileBackground → UserProfileHeader → Actions → CurrentlyWearing → Experiences 的排序，且未回傳所要求的 About／FavoriteExperiences／Inventory 等元件。這是該次匿名服務回應，不是所有帳號、實驗或原版整頁版面的通用證明；目前已接入 header，其他元件仍未接入產品介面。
+原版 #21 proto #46222／#46223 定義只讀 POST 與 request body，#46226／#46349 定義 User header／actions／about 的 component 請求，#35121 定義元件、動作與 social-count enabled keys。實際匿名 user 1 請求已回 HTTP 200：header 含真實三種數量、viewerRelationship，且三種計數的 enabled flag 都為 false；完整 component 請求回傳 ProfileBackground → UserProfileHeader → Actions → CurrentlyWearing → Experiences 的排序，且未回傳所要求的 About／FavoriteExperiences／Inventory 等元件。這是該次匿名服務回應，不是所有帳號、實驗或原版整頁版面的通用證明；目前已接入 header、實際排序、CurrentlyWearing、Experiences 與條件式 About；Actions、非空背景與其他未支援元件仍未完成。
 
 Header 增量的原版／備用字型測試各 70 項通過、11 項有意略過；實際匿名 ProfilePlatform header contract 通過，19 項來源解析測試通過。Linux all-target／Windows／Android Clippy 已通過；真實原生 Linux 1440×1000／700×600 畫面已檢查，三個 false 計數按鈕點按後維持原頁，正常關閉退出 0。新增控制項測試覆蓋 true／false／缺席 flag、未取得 header、舊帳號成功／失敗回應、Users HTTP 429 與作品回應晚於帳號切換。Windows／Android [46236413621](https://github.com/BunProject/rsblox/actions/runs/46236413621) 已通過：18 張 PNG、六個字型與兩個安裝包獨立核對；兩種字型的 Profile／Followers 共四張畫面已檢查，顯示真實 header 與停用計數。完整記錄見 `ui-reference/rsblox-windows-captures.json` 的 `profilePlatformHeaderVerification`；這仍不是登入後或 Windows 點按驗證。
+
+有序內容增量的原版／備用字型測試各 73 項通過、12 項有意略過；3 項實際公開 Profile contract 通過，包括原版 ProfilePlatform、Asset／Bundle catalog POST、精選遊戲順序和真實 CDN 圖片。19 項來源解析測試通過。原生 Linux 實際操作已檢查精選作品／全部作品 → 詳情 → 返回、公開 Avatar → 返回、穿戴橫向捲動與窄版縱向捲動；正常關閉退出 0。捲動曾觸發逐張縮圖請求的 429，已改為合併穿戴縮圖、單一在途批次與最多八個同時 CDN 下載；修正後重跑不再出現該錯誤。這些仍不代表登入後操作或 Windows 互動驗證；Windows 新增主內容窄版／light 啟動畫面 gate，待實際建置產物驗證。
 
 ### 接續補全
 

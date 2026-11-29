@@ -30,6 +30,8 @@ $captures = @(
     @{ Name = 'device-preferences-light-narrow'; Arguments = @('--offline', '--device-preferences', '--theme', 'light', '--size', '700x500') },
     @{ Name = 'avatar-light'; Arguments = @('--offline', '--avatar', '--theme', 'light', '--size', '1440x1000') },
     @{ Name = 'profile-public'; Arguments = @('--profile', '1', '--theme', 'dark', '--size', '1440x1000') },
+    @{ Name = 'profile-public-narrow'; Arguments = @('--profile', '1', '--theme', 'dark', '--size', '700x600') },
+    @{ Name = 'profile-public-light'; Arguments = @('--profile', '1', '--theme', 'light', '--size', '1440x1000') },
     @{ Name = 'profile-followers-signed-out'; Arguments = @('--profile', '1', '--profile-list', 'followers', '--theme', 'dark', '--size', '700x600') }
 )
 $results = foreach ($capture in $captures) {

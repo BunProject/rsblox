@@ -53,7 +53,7 @@ See [build instructions](docs/BUILDING.md) for toolchain versions, local builds,
 
 - Dark/light/System native player shell with Home, Charts, Avatar and Connections navigation.
 - Responsive experience grid and a real account-backed Connections carousel.
-- In-app public profiles from connection portraits/buttons and the signed-in account name: real identity, portrait, biography, join date and social counts; public Creations with pagination and game-detail navigation. Public Avatar previews use a separate read-only viewer, never the account's editable draft.
+- In-app profiles from connection portraits/buttons and the signed-in account name: viewer-specific ProfilePlatform identity/counts and server-ordered supported sections, real worn Asset/Bundle details and images, featured experiences, and About when provided. View All opens paginated public Creations; game details and Back stay in-client. Public Avatar previews use a separate read-only viewer, never the account's editable draft.
 - Global experience search with real legacy autocomplete, arrow/pointer selection, Enter confirmation and clear/Cancel; local feed filters remain available offline.
 - Public experience metadata, ratings, and thumbnails from Roblox APIs.
 - Full-window experience pages with a large screenshot gallery, creator/metadata, About, game-pass Store, paginated Servers, favorites and working browser links.

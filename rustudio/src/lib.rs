@@ -235,7 +235,7 @@ impl ClientApp {
     }
 
     fn back_profile(&mut self) {
-        if self.profile.close_social() { return; }
+        if self.profile.close_drilldown() { return; }
         if let Some(previous) = self.profile_history.pop() {
             self.profile = previous;
             self.page = Page::Profile;

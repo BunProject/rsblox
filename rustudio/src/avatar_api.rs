@@ -152,22 +152,42 @@ pub(crate) fn public_post_json<T: serde::de::DeserializeOwned>(url: &str, body: 
 }
 
 fn public_request<T: serde::de::DeserializeOwned>(url: &str, body: Option<&Value>) -> Result<T> {
-    let started = std::time::Instant::now();
-    let (method, response) = match body {
-        Some(body) => ("POST", agent().post(url).send_json(body)),
-        None => ("GET", agent().get(url).call()),
-    };
-    let mut response = response.map_err(|_| {
-        crate::diagnostics::event("network", &format!("{method} {} transport failure", crate::diagnostics::endpoint(url)));
-        "Could not reach Roblox.".to_string()
-    })?;
-    crate::diagnostics::http(method, url, response.status().as_u16(), started.elapsed());
-    if !response.status().is_success() {
-        return Err(format!("Roblox returned HTTP {}.", response.status().as_u16()));
+    let mut token = None;
+    for attempt in 0..=1 {
+        let started = std::time::Instant::now();
+        let (method, response) = match body {
+            Some(body) => {
+                let request = agent().post(url);
+                let request = match &token {
+                    Some(token) => request.header("X-CSRF-TOKEN", token),
+                    None => request,
+                };
+                ("POST", request.send_json(body))
+            }
+            None => ("GET", agent().get(url).call()),
+        };
+        let mut response = response.map_err(|_| {
+            crate::diagnostics::event("network", &format!("{method} {} transport failure", crate::diagnostics::endpoint(url)));
+            "Could not reach Roblox.".to_string()
+        })?;
+        let status = response.status().as_u16();
+        crate::diagnostics::http(method, url, status, started.elapsed());
+        if response.headers().contains_key("rblx-challenge-id") {
+            return Err("Roblox requires additional verification. Complete it on roblox.com, then retry this action.".into());
+        }
+        let fresh = response.headers().get("x-csrf-token").and_then(|value| value.to_str().ok()).map(str::to_owned);
+        if body.is_some() && status == 403 && attempt == 0 && fresh.as_ref().is_some_and(|token| !token.is_empty()) {
+            token = fresh;
+            continue;
+        }
+        if !response.status().is_success() {
+            return Err(format!("Roblox returned HTTP {status}."));
+        }
+        let bytes = response.body_mut().with_config().limit(8 * 1024 * 1024).read_to_vec()
+            .map_err(|_| "Could not read Roblox's response.".to_string())?;
+        return crate::diagnostics::json(&bytes, url);
     }
-    let bytes = response.body_mut().with_config().limit(8 * 1024 * 1024).read_to_vec()
-        .map_err(|_| "Could not read Roblox's response.".to_string())?;
-    crate::diagnostics::json(&bytes, url)
+    Err("Roblox refused the request verification token.".into())
 }
 
 pub(crate) fn avatar(session: &RobloxSession) -> Result<Avatar> {
@@ -245,28 +265,50 @@ pub(crate) fn mutate(session: &RobloxSession, mutation: &Mutation) -> Result<()>
 }
 
 #[derive(Clone, Copy, Debug, Hash, PartialEq, Eq)]
-pub(crate) enum ImageKey { Avatar(u64), Asset(u64), Outfit(u64) }
+pub(crate) enum ImageKey { Avatar(u64), Asset(u64), Outfit(u64), Bundle(u64) }
 
 pub(crate) fn thumbnails(keys: &[ImageKey]) -> Result<Vec<(ImageKey, egui::ColorImage)>> {
+    #[derive(serde::Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct Thumbnail { target_id: u64, state: String, image_url: Option<String> }
+    #[derive(serde::Deserialize)]
+    struct Thumbnails { data: Vec<Thumbnail> }
+
     let mut result = Vec::new();
-    for kind in 0..3 {
-        let selected: Vec<_> = keys.iter().copied().filter(|key| matches!((kind, key), (0, ImageKey::Avatar(_)) | (1, ImageKey::Asset(_)) | (2, ImageKey::Outfit(_)))).collect();
+    for kind in 0..4 {
+        let selected: Vec<_> = keys.iter().copied().filter(|key| matches!((kind, key),
+            (0, ImageKey::Avatar(_)) | (1, ImageKey::Asset(_)) | (2, ImageKey::Outfit(_)) | (3, ImageKey::Bundle(_)))).collect();
         for chunk in selected.chunks(50) {
-            let ids = chunk.iter().map(|key| match key { ImageKey::Avatar(id) | ImageKey::Asset(id) | ImageKey::Outfit(id) => id.to_string() }).collect::<Vec<_>>().join(",");
-            let endpoint = match kind {
-                0 => format!("users/avatar?userIds={ids}&size=720x720"),
-                1 => format!("assets?assetIds={ids}&size=150x150"),
-                _ => format!("users/outfits?userOutfitIds={ids}&size=420x420"),
-            };
-            let value: Value = public_json(&format!("https://thumbnails.roblox.com/v1/{endpoint}&format=Png&isCircular=false"))?;
-            let rows = value.get("data").and_then(Value::as_array).ok_or("Invalid thumbnail response.")?;
-            for row in rows {
-                if row.get("state").and_then(Value::as_str) != Some("Completed") { continue }
-                let Some(id) = row.get("targetId").and_then(Value::as_u64) else { continue };
-                let Some(url) = row.get("imageUrl").and_then(Value::as_str) else { continue };
-                let Ok(image) = crate::assets::image(url) else { continue };
-                let key = match kind { 0 => ImageKey::Avatar(id), 1 => ImageKey::Asset(id), _ => ImageKey::Outfit(id) };
-                result.push((key, image));
+            let started = std::time::Instant::now();
+            let mut pending: Vec<_> = chunk.iter().map(|key| match key {
+                ImageKey::Avatar(id) | ImageKey::Asset(id) | ImageKey::Outfit(id) | ImageKey::Bundle(id) => *id,
+            }).collect();
+            while !pending.is_empty() {
+                let ids = pending.iter().map(u64::to_string).collect::<Vec<_>>().join(",");
+                let endpoint = match kind {
+                    0 => format!("users/avatar?userIds={ids}&size=720x720"),
+                    1 => format!("assets?assetIds={ids}&size=150x150"),
+                    2 => format!("users/outfits?userOutfitIds={ids}&size=420x420"),
+                    _ => format!("bundles/thumbnails?bundleIds={ids}&size=150x150"),
+                };
+                let page: Thumbnails = public_json(&format!("https://thumbnails.roblox.com/v1/{endpoint}&format=Png&isCircular=false"))?;
+                pending = page.data.iter().filter(|row| row.state == "Pending").map(|row| row.target_id).collect();
+                for batch in page.data.chunks(8) {
+                    let images = std::thread::scope(|scope| {
+                        let workers: Vec<_> = batch.iter().filter(|row| row.state == "Completed").filter_map(|row| {
+                            let url = row.image_url.as_deref()?;
+                            let key = match kind {
+                                0 => ImageKey::Avatar(row.target_id), 1 => ImageKey::Asset(row.target_id),
+                                2 => ImageKey::Outfit(row.target_id), _ => ImageKey::Bundle(row.target_id),
+                            };
+                            Some(scope.spawn(move || crate::assets::image(url).map(|image| (key, image))))
+                        }).collect();
+                        workers.into_iter().filter_map(|worker| worker.join().unwrap().ok()).collect::<Vec<_>>()
+                    });
+                    result.extend(images);
+                }
+                if started.elapsed() >= std::time::Duration::from_secs(30) { break; }
+                if !pending.is_empty() { std::thread::sleep(std::time::Duration::from_secs(1)); }
             }
         }
     }
