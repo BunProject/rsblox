@@ -149,7 +149,7 @@ impl Connections {
                             for p in page.data { if !rows.iter().any(|old| old.id == p.id) { rows.push(p); } }
                             if !self.offline && !ids.is_empty() {
                                 let (tx, ctx) = (self.tx.clone(), ctx.clone());
-                                std::thread::spawn(move || { let _ = tx.send((generation, Event::Images(api::headshots(&ids)))); ctx.request_repaint(); });
+                                std::thread::spawn(move || { let _ = tx.send((generation, Event::Images(api::headshots(&ids, 150)))); ctx.request_repaint(); });
                             }
                             if tab == Tab::Friends { self.request_presence(ctx); }
                         }

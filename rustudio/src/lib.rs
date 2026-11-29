@@ -64,6 +64,9 @@ pub struct ClientApp {
     account: account::Account,
     avatar: avatar_ui::AvatarEditor,
     connections: connections::Connections,
+    navigation_user: Option<u64>,
+    navigation_headshot: Option<egui::TextureHandle>,
+    navigation_headshot_rx: Option<Receiver<Option<egui::ColorImage>>>,
     details: experience::Details,
     more: more::More,
     preferences: settings::Preferences,
@@ -108,6 +111,7 @@ impl ClientApp {
             account,
             avatar,
             connections: connections::Connections::new(options.offline),
+            navigation_user: None, navigation_headshot: None, navigation_headshot_rx: None,
             details: experience::Details::new(options.offline),
             more: more::More::new(options.offline),
             preferences: settings::Preferences::default(),
@@ -138,6 +142,26 @@ impl ClientApp {
     }
 
     fn poll(&mut self, ctx: &egui::Context) {
+        let user = self.account.session.as_ref().map(|session| session.profile.id);
+        if self.navigation_user != user {
+            self.navigation_user = user;
+            self.navigation_headshot = None;
+            self.navigation_headshot_rx = None;
+            if let Some(user) = user && !self.options.offline {
+                let (tx, rx) = mpsc::channel();
+                self.navigation_headshot_rx = Some(rx);
+                let ctx = ctx.clone();
+                std::thread::spawn(move || {
+                    let image = connections_api::headshots(&[user], 48).into_iter().next().map(|(_, image)| image);
+                    let _ = tx.send(image);
+                    ctx.request_repaint();
+                });
+            }
+        }
+        if let Some(receiver) = &self.navigation_headshot_rx && let Ok(image) = receiver.try_recv() {
+            self.navigation_headshot = image.map(|image| ctx.load_texture("navigation-headshot", image, Default::default()));
+            self.navigation_headshot_rx = None;
+        }
         if let Some(export) = &self.log_export && let Ok(result) = export.try_recv() {
             self.log_status = Some(result.unwrap_or_else(|error| error));
             self.log_export = None;
@@ -277,7 +301,18 @@ impl ClientApp {
                         };
                         ui.painter().rect_filled(rect, 8, state);
                         let color = match active { true => TEXT, false => style::CONTENT };
-                        style::icon_variant(ui.painter(), Rect::from_center_size(rect.center_top() + Vec2::new(0.0, 22.0), Vec2::splat(28.0)), glyph, color, active);
+                        let icon_rect = Rect::from_center_size(rect.center_top() + Vec2::new(0.0, 22.0), Vec2::splat(28.0));
+                        match name {
+                            "Avatar" => {
+                                let portrait = Rect::from_center_size(icon_rect.center(), Vec2::splat(36.0));
+                                ui.painter().circle_filled(portrait.center(), 18.0, egui::Color32::from_rgb(57, 59, 61));
+                                if let Some(image) = &self.navigation_headshot {
+                                    egui::Image::new(image).corner_radius(18).paint_at(ui, portrait);
+                                }
+                                if self.navigation_headshot_rx.is_some() { skeleton(ui, portrait, 18); }
+                            }
+                            _ => style::icon_variant(ui.painter(), icon_rect, glyph, color, active),
+                        }
                         ui.painter().text(rect.center_bottom() - Vec2::new(0.0, 15.0), Align2::CENTER_CENTER, name, FontId::new(13.0, egui::FontFamily::Name("medium".into())), color);
                         if response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
                             match name {
@@ -724,16 +759,21 @@ fn artwork(ui: &egui::Ui, rect: Rect, texture: Option<&egui::TextureHandle>, una
         style::icon_variant(ui.painter(), Rect::from_center_size(rect.center(), Vec2::splat(48.0)), "image-unavailable", egui::Color32::from_rgb(101, 102, 104), true);
         return;
     }
+    skeleton(ui, rect, 8);
+}
+
+fn skeleton(ui: &egui::Ui, rect: Rect, radius: u8) {
+    if !ui.is_rect_visible(rect) { return; }
     ui.ctx().request_repaint_after(std::time::Duration::from_millis(50));
     let time = ui.input(|input| input.time as f32);
     if ui.ctx().global_style().animation_time == 0.0 {
         let pulse = (time * std::f32::consts::PI / 2.0).sin().powi(2);
         let alpha = ((0.12 + 0.1 * pulse) * 255.0).round() as u8;
-        ui.painter().rect_filled(rect, 8, egui::Color32::from_rgba_unmultiplied(208, 217, 251, alpha));
+        ui.painter().rect_filled(rect, radius, egui::Color32::from_rgba_unmultiplied(208, 217, 251, alpha));
         return;
     }
     let mut mesh = egui::Mesh::default();
-    let radius = 8.0_f32.min(rect.width() / 2.0).min(rect.height() / 2.0);
+    let radius = f32::from(radius).min(rect.width() / 2.0).min(rect.height() / 2.0);
     let offset = (time * 2.0).rem_euclid(3.0) - 1.5;
     let angle = 15.0_f32.to_radians();
     let columns = 64;
@@ -1070,6 +1110,29 @@ mod tests {
     }
 
     #[test]
+    fn navigation_headshot_loading_stays_inside_the_original_circle() {
+        let ctx = egui::Context::default();
+        style::install(&ctx);
+        let portrait = Rect::from_min_size(Pos2::new(100.0, 100.0), Vec2::splat(36.0));
+        let mut output = ctx.run_ui(egui::RawInput { time: Some(0.75), ..Default::default() }, |ui| skeleton(ui, portrait, 18));
+        output.textures_delta.clear();
+        let mesh = output.shapes.iter().find_map(|shape| match &shape.shape {
+            egui::Shape::Mesh(mesh) => Some(mesh),
+            _ => None,
+        }).unwrap();
+        assert_eq!(mesh.vertices.len(), 65 * 17);
+        for vertex in &mesh.vertices {
+            assert!(vertex.pos.distance_sq(portrait.center()) <= 18.0_f32.powi(2) + 0.01);
+        }
+        let mut app = offline_app(&ctx);
+        let output = frame(&mut app, &ctx, 1440.0);
+        assert!(output.shapes.iter().any(|shape| matches!(&shape.shape,
+            egui::Shape::Circle(circle) if circle.radius == 18.0 && circle.fill == egui::Color32::from_rgb(57, 59, 61))));
+        click_text(&mut app, &ctx, "Avatar");
+        assert_eq!(app.page, Page::Avatar);
+    }
+
+    #[test]
     fn logout_confirmation_cancel_and_escape_do_not_sign_out() {
         let ctx = egui::Context::default();
         use std::io::{BufRead, BufReader, Write};
@@ -1094,6 +1157,11 @@ mod tests {
         app.account.session = Some(session.clone());
         app.account.status = "Still signed in".into();
         frame(&mut app, &ctx, 1440.0);
+        let (portrait_tx, portrait_rx) = mpsc::channel();
+        app.navigation_headshot_rx = Some(portrait_rx);
+        portrait_tx.send(Some(egui::ColorImage::filled([48, 48], egui::Color32::RED))).unwrap();
+        app.poll(&ctx);
+        let portrait_id = app.navigation_headshot.as_ref().unwrap().id();
         click_text(&mut app, &ctx, "Log Out");
         assert_eq!(app.dialog, Some(Dialog::LogOut));
         assert!(std::sync::Arc::ptr_eq(app.account.session.as_ref().unwrap(), &session));
@@ -1113,6 +1181,15 @@ mod tests {
         assert_eq!(app.account.status, "Still signed in");
         assert!(std::sync::Arc::ptr_eq(app.account.session.as_ref().unwrap(), &session));
         assert_eq!(app.page, Page::More);
+        assert_eq!(app.navigation_headshot.as_ref().unwrap().id(), portrait_id);
+        let (late_tx, late_rx) = mpsc::channel();
+        app.navigation_headshot_rx = Some(late_rx);
+        app.account.session = None;
+        app.poll(&ctx);
+        assert!(app.navigation_headshot.is_none());
+        assert!(app.navigation_headshot_rx.is_none());
+        assert!(app.navigation_user.is_none());
+        assert!(late_tx.send(Some(egui::ColorImage::filled([48, 48], egui::Color32::BLUE))).is_err());
     }
     #[test]
     fn settings_root_uses_original_list_and_device_preferences_changes_real_motion_state() {

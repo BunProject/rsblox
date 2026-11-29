@@ -138,13 +138,13 @@ pub(crate) fn act(session: &RobloxSession, id: u64, action: Action) -> Result<()
     Ok(())
 }
 
-pub(crate) fn headshots(ids: &[u64]) -> Vec<(u64, egui::ColorImage)> {
+pub(crate) fn headshots(ids: &[u64], size: u16) -> Vec<(u64, egui::ColorImage)> {
     #[derive(Deserialize)] #[serde(rename_all = "camelCase")]
     struct Thumbnail { target_id: u64, image_url: Option<String>, state: String }
     let mut images = Vec::new();
     for chunk in ids.chunks(50) {
         let ids = chunk.iter().map(u64::to_string).collect::<Vec<_>>().join(",");
-        let result: Result<Data<Thumbnail>> = public_json(&format!("https://thumbnails.roblox.com/v1/users/avatar-headshot?userIds={ids}&size=150x150&format=Png&isCircular=true"));
+        let result: Result<Data<Thumbnail>> = public_json(&format!("https://thumbnails.roblox.com/v1/users/avatar-headshot?userIds={ids}&size={size}x{size}&format=Png&isCircular=true"));
         if let Ok(result) = result {
             for row in result.data {
                 if row.state != "Completed" { continue }
@@ -176,5 +176,14 @@ mod tests {
         assert!(Action::Remove.route(123).ends_with("/unfriend"));
         let p: Presence = serde_json::from_value(json!({"userId":123,"userPresenceType":2,"lastLocation":"DOORS"})).unwrap();
         assert_eq!(p.label(), "DOORS");
+    }
+
+    #[test]
+    #[ignore = "Requests a real public Roblox headshot and downloads its CDN image"]
+    fn live_navigation_headshot_contract() {
+        let images = headshots(&[1], 48);
+        assert_eq!(images.len(), 1);
+        assert_eq!(images[0].0, 1);
+        assert_eq!(images[0].1.size, [48, 48]);
     }
 }

@@ -34,7 +34,7 @@ python3 tools/prepare_assets.py ../references/windows/Roblox-Windows-0.748.0.748
 
 Extracted files live in ignored `.rsblox/fonts/` and load at runtime; they are not embedded in the executable. The font-directory priority is **`RSBLOX_FONT_DIR` → `.rsblox/fonts/` beside the executable → the source checkout's `.rsblox/fonts/`**. An explicit override remains authoritative, including an empty directory for fallback-font checks. Without the files, egui's default text fonts and rustudio's Tabler icons are used.
 
-For a downloaded Windows EXE, prepare the fonts beside that EXE instead of depending on the build machine's source path. This command fetches only the two checksum-pinned official font packages for the inspected 0.748 deployment (about 9 MB total), not the entire client:
+For a downloaded Windows EXE, prepare the fonts beside that EXE instead of depending on the build machine's source path. The Windows artifact includes `tools/prepare_assets.py`; it needs Python 3.9+ and no additional Python packages. This command fetches only the two checksum-pinned official font packages for the inspected 0.748 deployment (about 9 MB total), not the entire client:
 
 ```powershell
 python tools/prepare_assets.py --download-reference --output C:\Apps\rsblox\.rsblox\fonts

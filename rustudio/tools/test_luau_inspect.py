@@ -47,6 +47,11 @@ class OriginalBytecodeTests(unittest.TestCase):
         }
         with tempfile.TemporaryDirectory(prefix="rsblox-portable-fonts-") as directory:
             output = Path(directory) / "Player/.rsblox/fonts"
+            portable_tool = Path(directory) / "Player/tools/prepare_assets.py"
+            portable_tool.parent.mkdir(parents=True)
+            portable_tool.write_bytes(tool.read_bytes())
+            subprocess.run([sys.executable, str(portable_tool), str(ARCHIVE)], cwd=directory, capture_output=True, check=True)
+            self.assertTrue((output / "font-manifest.json").is_file())
             subprocess.run([sys.executable, str(tool), str(ARCHIVE), "--output", str(output)], cwd=directory, capture_output=True, check=True)
             manifest = json.loads((output / "font-manifest.json").read_text(encoding="utf-8"))
             self.assertEqual(manifest["fonts"], expected)
@@ -143,6 +148,25 @@ class OriginalBytecodeTests(unittest.TestCase):
         self.assertIn("EnableSafetyDashboard2", deferred[2607].constants)
         self.assertIn("SafetySupportPageList", str(deferred[2661].constants))
         self.assertIn("www:help", patterns[10].constants)
+
+    def test_avatar_navigation_uses_local_user_headshot_not_a_generic_icon(self):
+        bundled, _ = parse(self.modules[21][2])
+        self.assertIn("renderIcon", bundled[37595].constants)
+        self.assertIn("AvatarExperienceRoot", bundled[37595].constants)
+        self.assertIn("AvatarHeadshotLocalIcon", bundled[37561].constants)
+        factory = [describe(bundled[37561], instruction) for instruction in instructions(bundled[37561])]
+        self.assertIn("R22 = {'Size': 36.0, 'LayoutOrder': 1.0} (K42)", factory)
+        initialize = [describe(bundled[37554], instruction) for instruction in instructions(bundled[37554])]
+        self.assertIn("R7 = 48", initialize)
+        self.assertIn("MeTabBadgeEnabled", bundled[35632].constants)
+        self.assertIn("EnableAvatarHeadshotLocalIconBackgroundFix", bundled[37519].constants)
+        background_flag = [describe(bundled[37519], instruction) for instruction in instructions(bundled[37519])]
+        self.assertIn("R3 = False; skip 0", background_flag)
+        self.assertIn("Circle", bundled[37553].constants)
+        self.assertIn("PlaceHolder", bundled[37559].constants)
+        self.assertIn("useShimmerAnimationWhileLoading", str(bundled[37558].constants))
+        self.assertIn("shouldHandleReloads", str(bundled[37558].constants))
+        self.assertIn("Eager", bundled[37558].constants)
 
     def test_original_game_tile_loading_and_failure_treatments(self):
         bundled, _ = parse(self.modules[21][2])

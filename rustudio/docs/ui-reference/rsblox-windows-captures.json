@@ -35,5 +35,45 @@
     "rsblox.exe": "afe983da998674c5018bb2ef5f1b62a37a6d3aabe24bae7a937977cea59ac5e3",
     "rsblox-android-arm64.apk": "aa1bfbb2c241b09ae15e347039d14084b76664deddf98e24064e0b1937047ac6"
   },
-  "scope": "native startup and rendering for the three captured states only; not original-client visual equivalence or full UI parity"
+  "scope": "native startup and rendering for the three captured states only; not original-client visual equivalence or full UI parity",
+  "portableReferenceVerification": {
+    "commit": "e2452bccea9fb9eb2c167027eb019fcfb76866b6",
+    "run": "https://github.com/BunProject/rsblox/actions/runs/46216201451",
+    "artifact": "rsblox-windows-ui",
+    "fontMode": "portable-reference",
+    "fontManifest": "reference-fonts/font-manifest.json",
+    "deployment": "version-2c6fd5e09aaf4cfa",
+    "launch": "EXE copied outside the checkout, fonts in executable-relative .rsblox/fonts, unrelated empty working directory, no RSBLOX_FONT_DIR override",
+    "captures": [
+      {
+        "name": "reference-fonts/home-desktop.png",
+        "width": 1440,
+        "height": 1000,
+        "exitCode": 0,
+        "sha256": "0873469fc6fb75380e461fa01777851bac4bc71f10f27bef183bb5f6a6509334",
+        "state": "guest Home with actual public collections and CDN images"
+      },
+      {
+        "name": "reference-fonts/home-narrow.png",
+        "width": 700,
+        "height": 500,
+        "exitCode": 0,
+        "sha256": "84d160bb656fb9637651b1ea9b92c58c9ea6964b29df0034614bc86b9da8ce31",
+        "state": "guest Home with actual public collections and CDN images"
+      },
+      {
+        "name": "reference-fonts/avatar-signed-out.png",
+        "width": 1440,
+        "height": 1000,
+        "exitCode": 0,
+        "sha256": "ca14ec7ff3d70f9e894e0b9cb47a4f3e067688c166ae3eab3d44bb9e422b5030",
+        "state": "signed-out offline Avatar preview, not an authenticated saved avatar"
+      }
+    ],
+    "packageSha256": {
+      "rsblox.exe": "fdc0da32d2d4c8b8816764ab87b0c39c351e6562aad0c7b90732e7c5897d0ed3",
+      "rsblox-android-arm64.apk": "4447857cd3bea228cb673e70e45ad3ef0869275f6034e47bb8a9f8722ae27d52"
+    },
+    "scope": "portable optional original-font loading and native rendering for these three states; not complete typography, layout, interaction or original-client parity"
+  }
 }

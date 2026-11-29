@@ -7,7 +7,7 @@ All local commands below run from **`rustudio/`** (`cd rustudio` from the reposi
 
 | Artifact | Contents |
 | --- | --- |
-| `rsblox-windows-x64` | `rsblox.exe`, SHA-256 checksum, README and license notices |
+| `rsblox-windows-x64` | `rsblox.exe`, SHA-256 checksum, README, license notices and `tools/prepare_assets.py` for optional local fonts |
 | `rsblox-windows-ui` | Native Windows Home desktop/narrow and signed-out Avatar PNGs, process logs and capture checksums |
 | `rsblox-android-arm64` | `rsblox-android-arm64.apk`, SHA-256 checksum, README and license notices |
 
