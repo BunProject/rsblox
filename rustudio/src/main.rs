@@ -53,7 +53,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         viewport: egui::ViewportBuilder::default()
             .with_title("rsblox")
             .with_inner_size(size)
-            .with_min_inner_size([480.0, 560.0]),
+            .with_min_inner_size([480.0, 560.0])
+            .with_clamp_size_to_monitor_size(options.screenshot.is_none()),
         renderer: eframe::Renderer::Wgpu,
         ..Default::default()
     };

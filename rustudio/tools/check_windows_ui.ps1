@@ -38,12 +38,18 @@ $results = foreach ($capture in $captures) {
     if ([Convert]::ToHexString([byte[]]($bytes[0..7])) -ne '89504E470D0A1A0A') { throw "Invalid PNG: $image." }
     [Array]::Reverse($bytes, 16, 4)
     [Array]::Reverse($bytes, 20, 4)
+    $width = [BitConverter]::ToUInt32($bytes, 16)
+    $height = [BitConverter]::ToUInt32($bytes, 20)
+    $requestedSize = $capture.Arguments[-1].Split('x')
+    if ($width -ne [uint32]$requestedSize[0] -or $height -ne [uint32]$requestedSize[1]) {
+        throw "Wrong capture size for $($capture.Name): ${width}x${height}, expected $($requestedSize -join 'x')."
+    }
     @{
         name = $capture.Name
         arguments = $capture.Arguments
         exitCode = $process.ExitCode
-        width = [BitConverter]::ToUInt32($bytes, 16)
-        height = [BitConverter]::ToUInt32($bytes, 20)
+        width = $width
+        height = $height
         sha256 = (Get-FileHash $image -Algorithm SHA256).Hash.ToLowerInvariant()
     }
     $process.Dispose()
