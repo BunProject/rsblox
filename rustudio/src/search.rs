@@ -8,7 +8,9 @@ use serde::Deserialize;
 use crate::account::{Result, RobloxSession};
 use crate::avatar_api::public_json;
 use crate::catalog::Identifier;
-use crate::style::{BACKGROUND, HOVER, MUTED, STATE_HOVER, STATE_PRESS, TEXT, icon};
+use crate::style::icon;
+#[cfg(test)]
+use crate::style::TEXT;
 
 const AUTOCOMPLETE: &str = "https://apis.roblox.com/games-autocomplete/v1/get-suggestion/";
 const INPUT: &str = "experience-search";
@@ -147,13 +149,13 @@ impl Suggestions {
         let mut action = None;
         let (rect, _) = ui.allocate_exact_size(Vec2::new(width, 36.0), Sense::hover());
         let cancel_width = match self.open {
-            true => ui.painter().layout_no_wrap("Cancel".into(), FontId::proportional(20.16), TEXT).size().x + 21.0,
+            true => ui.painter().layout_no_wrap("Cancel".into(), FontId::proportional(20.16), crate::style::colors(ui.ctx()).text).size().x + 21.0,
             false => 0.0,
         };
         let bar = Rect::from_min_max(rect.min, rect.max - Vec2::new(cancel_width, 0.0));
-        ui.painter().rect_filled(bar, 8, HOVER);
+        ui.painter().rect_filled(bar, 8, crate::style::colors(ui.ctx()).hover);
         let search_icon = Rect::from_center_size(Pos2::new(bar.left() + 21.0, bar.center().y), Vec2::splat(24.0));
-        icon(ui.painter(), search_icon, "search", TEXT);
+        icon(ui.painter(), search_icon, "search", crate::style::colors(ui.ctx()).text);
         let focus_requested = ui.interact(search_icon, input_id.with("icon"), Sense::click()).clicked()
             || ui.input_mut(|input| input.consume_key(egui::Modifiers::CTRL, egui::Key::K));
         let previous_selected = self.selected;
@@ -168,10 +170,10 @@ impl Suggestions {
         let input = Rect::from_min_max(Pos2::new(bar.left() + 42.0, bar.top() + 3.0),
             Pos2::new(bar.right() - match draft.is_empty() { true => 9.0, false => 28.0 }, bar.bottom() - 3.0));
         let response = ui.scope_builder(egui::UiBuilder::new().max_rect(input), |ui| {
-            ui.visuals_mut().weak_text_color = Some(TEXT);
+            ui.visuals_mut().weak_text_color = Some(crate::style::colors(ui.ctx()).text);
             ui.put(input, egui::TextEdit::singleline(draft).id(input_id)
                 .hint_text(egui::RichText::new("Search experiences").font(FontId::proportional(20.16)))
-                .text_color(TEXT).font(FontId::proportional(20.16))
+                .text_color(crate::style::colors(ui.ctx()).text).font(FontId::proportional(20.16))
                 .margin(egui::Margin::ZERO).frame(egui::Frame::NONE))
         }).inner;
         if focus_requested { response.request_focus(); }
@@ -183,7 +185,7 @@ impl Suggestions {
         if !draft.is_empty() {
             let clear = Rect::from_center_size(Pos2::new(bar.right() - 14.0, bar.center().y), Vec2::splat(28.0));
             let response = ui.interact(clear, input_id.with("clear"), Sense::click()).on_hover_text("Clear");
-            icon(ui.painter(), Rect::from_center_size(clear.center(), Vec2::splat(16.0)), "clear", TEXT);
+            icon(ui.painter(), Rect::from_center_size(clear.center(), Vec2::splat(16.0)), "clear", crate::style::colors(ui.ctx()).text);
             if response.clicked() {
                 draft.clear();
                 ui.memory_mut(|memory| memory.request_focus(input_id));
@@ -193,7 +195,7 @@ impl Suggestions {
         if cancel_width > 0.0 {
             let cancel = Rect::from_min_max(Pos2::new(bar.right() + 7.0, rect.top()), rect.max);
             let response = ui.interact(cancel, input_id.with("cancel"), Sense::click());
-            ui.painter().text(cancel.center(), Align2::CENTER_CENTER, "Cancel", FontId::proportional(20.16), TEXT);
+            ui.painter().text(cancel.center(), Align2::CENTER_CENTER, "Cancel", FontId::proportional(20.16), crate::style::colors(ui.ctx()).text);
             if response.clicked() { action = Some(Action::Cancel); }
         }
         if self.open { self.update(ui.ctx(), draft, offline, session); }
@@ -202,28 +204,28 @@ impl Suggestions {
             let popup = egui::Area::new(input_id.with("suggestions")).order(egui::Order::Foreground)
                 .default_size(Vec2::new(bar.width(), ui.ctx().content_rect().bottom() - bar.bottom()))
                 .fixed_pos(bar.left_bottom()).show(ui.ctx(), |ui| {
-                    egui::Frame::new().fill(BACKGROUND).show(ui, |ui| {
+                    egui::Frame::new().fill(crate::style::colors(ui.ctx()).background).show(ui, |ui| {
                         ui.set_width(bar.width());
                         ui.spacing_mut().item_spacing.y = 0.0;
                         egui::ScrollArea::vertical().max_height((ui.ctx().content_rect().bottom() - bar.bottom()).max(0.0)).show(ui, |ui| {
                             for (index, entry) in self.entries.iter().enumerate() {
-                                let text = ui.painter().layout(entry.text.clone(), FontId::proportional(20.16), TEXT, (bar.width() - 112.0).max(1.0));
+                                let text = ui.painter().layout(entry.text.clone(), FontId::proportional(20.16), crate::style::colors(ui.ctx()).text, (bar.width() - 112.0).max(1.0));
                                 let height = (text.size().y + match entry.universe.is_some() { true => 36.0, false => 16.0 })
                                     .max(match entry.universe.is_some() { true => 64.0, false => 56.0 });
                                 let (row, response) = ui.allocate_exact_size(Vec2::new(bar.width(), height), Sense::click());
                                 if self.selected != previous_selected && self.selected == Some(index) { response.scroll_to_me(Some(egui::Align::Center)); }
                                 let state = match (response.is_pointer_button_down_on(), response.hovered() || response.has_focus() || self.selected == Some(index)) {
-                                    (true, _) => STATE_PRESS,
-                                    (false, true) => STATE_HOVER,
+                                    (true, _) => crate::style::colors(ui.ctx()).state_press,
+                                    (false, true) => crate::style::colors(ui.ctx()).state_hover,
                                     _ => egui::Color32::TRANSPARENT,
                                 };
                                 ui.painter().rect_filled(row, 0, state);
-                                icon(ui.painter(), Rect::from_center_size(Pos2::new(row.left() + 21.0, row.center().y), Vec2::splat(24.0)), "search", MUTED);
+                                icon(ui.painter(), Rect::from_center_size(Pos2::new(row.left() + 21.0, row.center().y), Vec2::splat(24.0)), "search", crate::style::colors(ui.ctx()).muted);
                                 let text_height = text.size().y;
                                 let top = row.center().y - (text_height + match entry.universe.is_some() { true => 20.12, false => 0.0 }) * 0.5;
-                                ui.painter().galley(Pos2::new(row.left() + 42.0, top), text, TEXT);
+                                ui.painter().galley(Pos2::new(row.left() + 42.0, top), text, crate::style::colors(ui.ctx()).text);
                                 if let Some(id) = &entry.universe {
-                                    ui.painter().text(Pos2::new(row.left() + 42.0, top + text_height + 5.0), Align2::LEFT_TOP, "Game", FontId::proportional(15.12), MUTED);
+                                    ui.painter().text(Pos2::new(row.left() + 42.0, top + text_height + 5.0), Align2::LEFT_TOP, "Game", FontId::proportional(15.12), crate::style::colors(ui.ctx()).muted);
                                     let image_rect = Rect::from_center_size(Pos2::new(row.right() - 35.0, row.center().y), Vec2::splat(36.0));
                                     if let Some(image) = self.images.get(id) {
                                         ui.painter().image(image.id(), image_rect, Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)), egui::Color32::WHITE);

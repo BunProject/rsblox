@@ -4,7 +4,7 @@ use std::time::{Duration, Instant};
 use egui::{Color32, RichText, Vec2};
 use crate::account::{Result, RobloxSession};
 use crate::connections_api::{self as api, Action, PeoplePage, Person, Presence};
-use crate::style::{self, BLUE, HOVER, MUTED, bold};
+use crate::style::{self, BLUE, bold};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 enum Tab { #[default] Friends, Requests, Search }
@@ -189,11 +189,11 @@ impl Connections {
 
     fn avatar(&self, ui: &mut egui::Ui, person: &Person, size: f32) -> egui::Response {
         let (rect, response) = ui.allocate_exact_size(Vec2::splat(size), egui::Sense::click());
-        ui.painter().circle_filled(rect.center(), size * 0.5, HOVER);
+        ui.painter().circle_filled(rect.center(), size * 0.5, style::colors(ui.ctx()).hover);
         if let Some(texture) = self.textures.get(&person.id) {
             egui::Image::new(texture).corner_radius((size * 0.5) as u8).paint_at(ui, rect);
         }
-        if !self.textures.contains_key(&person.id) { style::icon(ui.painter(), rect.shrink(size * 0.24), "avatar", MUTED); }
+        if !self.textures.contains_key(&person.id) { style::icon(ui.painter(), rect.shrink(size * 0.24), "avatar", style::colors(ui.ctx()).muted); }
         if let Some(presence) = self.presence.get(&person.id) && (1..=3).contains(&presence.user_presence_type) {
             let color = match presence.user_presence_type { 2 => BLUE, _ => Color32::from_rgb(82, 207, 121) };
             ui.painter().circle_filled(rect.right_bottom() - Vec2::splat(size * 0.13), size * 0.09, color);
@@ -206,7 +206,7 @@ impl Connections {
         let mut open = false;
         ui.horizontal(|ui| {
             ui.label(bold("Connections", 22.0));
-            if let Some(count) = self.count { ui.label(RichText::new(count.to_string()).color(MUTED)); }
+            if let Some(count) = self.count { ui.label(RichText::new(count.to_string()).color(style::colors(ui.ctx()).muted)); }
             if self.loading.contains(&Tab::Friends) { ui.spinner(); }
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| { if ui.button("See All").clicked() { open = true; } });
         });
@@ -234,7 +234,7 @@ impl Connections {
         let mut login = false;
         ui.horizontal(|ui| {
             ui.label(bold("Connections", 32.0));
-            if let Some(count) = self.count { ui.label(RichText::new(count.to_string()).size(24.0).color(MUTED)); }
+            if let Some(count) = self.count { ui.label(RichText::new(count.to_string()).size(24.0).color(style::colors(ui.ctx()).muted)); }
             if self.busy() { ui.spinner(); }
         });
         if self.session.is_none() {
@@ -267,29 +267,29 @@ impl Connections {
         let rows = match self.tab { Tab::Friends => self.friends.clone(), Tab::Requests => self.requests.clone(), Tab::Search => self.results.clone() };
         if rows.is_empty() && !self.loading.contains(&self.tab) {
             let caption = match self.tab { Tab::Friends => "No connections yet", Tab::Requests => "No connection requests", Tab::Search => "Find people to connect with" };
-            ui.label(RichText::new(caption).color(MUTED));
+            ui.label(RichText::new(caption).color(style::colors(ui.ctx()).muted));
         }
         for person in rows {
-            egui::Frame::new().fill(crate::style::SURFACE).corner_radius(10).inner_margin(12).show(ui, |ui| {
+            egui::Frame::new().fill(style::colors(ui.ctx()).surface).corner_radius(10).inner_margin(12).show(ui, |ui| {
                 ui.set_width(ui.available_width());
                 ui.horizontal_wrapped(|ui| {
                     self.avatar(ui, &person, 64.0);
                     ui.vertical(|ui| {
                         ui.label(bold(&person.display_name, 18.0));
-                        ui.label(RichText::new(format!("@{}", person.name)).color(MUTED));
-                        if let Some(p) = self.presence.get(&person.id) { ui.label(RichText::new(p.label()).size(13.0).color(MUTED)); }
+                        ui.label(RichText::new(format!("@{}", person.name)).color(style::colors(ui.ctx()).muted));
+                        if let Some(p) = self.presence.get(&person.id) { ui.label(RichText::new(p.label()).size(13.0).color(style::colors(ui.ctx()).muted)); }
                     });
                     ui.add_enabled_ui(!self.writing && !self.offline, |ui| {
                         let status = match self.tab { Tab::Friends => Some(1), Tab::Requests => Some(3), Tab::Search => self.statuses.get(&person.id).copied() };
                         match status {
                             Some(1) => { if ui.button("Remove").clicked() { self.confirm = Some(person.clone()); } }
-                            Some(2) => { ui.label(RichText::new("Request sent").color(MUTED)); }
+                            Some(2) => { ui.label(RichText::new("Request sent").color(style::colors(ui.ctx()).muted)); }
                             Some(3) => {
-                                if ui.add(egui::Button::new("Accept").fill(BLUE)).clicked() { self.act(&ctx, person.id, Action::Accept); }
+                                if ui.add(egui::Button::new(RichText::new("Accept").color(style::TEXT)).fill(BLUE)).clicked() { self.act(&ctx, person.id, Action::Accept); }
                                 if ui.button("Ignore").clicked() { self.act(&ctx, person.id, Action::Ignore); }
                             }
                             Some(0) if self.session.as_ref().is_some_and(|s| s.profile.id != person.id) => {
-                                let connect = ui.add(egui::Button::new("Connect").fill(BLUE));
+                                let connect = ui.add(egui::Button::new(RichText::new("Connect").color(style::TEXT)).fill(BLUE));
                                 if connect.clicked() { self.act(&ctx, person.id, Action::Request); }
                             }
                             _ => {}

@@ -4,7 +4,7 @@ use std::sync::{Arc, mpsc};
 
 use crate::account::{Result, RobloxSession};
 use crate::avatar_api::{self as api, Avatar, ImageKey, InventoryPage, Mutation, Outfit, Rules};
-use crate::style::{self, BACKGROUND, BLUE, BORDER, HOVER, MUTED, SURFACE, TEXT, bold};
+use crate::style::{self, BLUE, bold};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 enum Category {
@@ -298,12 +298,12 @@ impl AvatarEditor {
                 None => "Log in to customize your Roblox avatar and browse your wardrobe.".into(),
             };
             ui.horizontal_wrapped(|ui| {
-                ui.label(RichText::new(caption).color(MUTED));
+                ui.label(RichText::new(caption).color(style::colors(ui.ctx()).muted));
                 if ui.button("Log In").clicked() { login = true; }
             });
         }
         if let Some(session) = &self.session {
-            ui.label(RichText::new(session.profile.display()).color(MUTED));
+            ui.label(RichText::new(session.profile.display()).color(style::colors(ui.ctx()).muted));
         }
         ui.add_space(16.0);
         let wide = ui.available_width() >= 850.0;
@@ -321,7 +321,7 @@ impl AvatarEditor {
             ui.add_space(20.0);
             self.wardrobe(ui);
         }
-        if let Some(status) = &self.status { ui.label(RichText::new(status).size(13.0).color(MUTED)); }
+        if let Some(status) = &self.status { ui.label(RichText::new(status).size(13.0).color(style::colors(ui.ctx()).muted)); }
         if let Some(error) = &self.error { ui.label(RichText::new(error).size(14.0).color(Color32::from_rgb(255, 174, 150))); }
         self.outfit_dialog(&ctx);
         self.adjust_item(&ctx);
@@ -331,7 +331,7 @@ impl AvatarEditor {
     fn preview(&mut self, ui: &mut egui::Ui) {
         let ctx = ui.ctx().clone();
         let width = ui.available_width();
-        egui::Frame::new().fill(SURFACE).corner_radius(12).inner_margin(16).show(ui, |ui| {
+        egui::Frame::new().fill(style::colors(ui.ctx()).surface).corner_radius(12).inner_margin(16).show(ui, |ui| {
             ui.set_width(width - 32.0);
             ui.horizontal(|ui| {
                 ui.label(bold("Avatar", 18.0));
@@ -345,24 +345,24 @@ impl AvatarEditor {
             if self.viewer.three_dimensional { self.viewer.show(ui, Vec2::new(width - 32.0, size + 55.0)); }
             if !self.viewer.three_dimensional {
                 let (rect, _) = ui.allocate_exact_size(Vec2::new(width - 32.0, size + 55.0), Sense::hover());
-                ui.painter().add(egui::Shape::ellipse_filled(egui::pos2(rect.center().x, rect.bottom() - 28.0), Vec2::new(size * 0.32, 15.0), BACKGROUND));
+                ui.painter().add(egui::Shape::ellipse_filled(egui::pos2(rect.center().x, rect.bottom() - 28.0), Vec2::new(size * 0.32, 15.0), style::colors(ui.ctx()).background));
                 let texture = self.user_id.and_then(|user| self.textures.get(&ImageKey::Avatar(user)));
                 if let Some(texture) = texture {
                     let target = Rect::from_center_size(rect.center() - Vec2::new(0.0, 12.0), Vec2::splat(size));
                     egui::Image::new(texture).paint_at(ui, target);
                 }
                 if texture.is_none() {
-                    style::icon(ui.painter(), Rect::from_center_size(rect.center(), Vec2::splat(80.0)), "avatar", MUTED);
+                    style::icon(ui.painter(), Rect::from_center_size(rect.center(), Vec2::splat(80.0)), "avatar", style::colors(ui.ctx()).muted);
                     let caption = match (self.user_id, self.loading, self.pending_images > 0) {
                         (None, _, _) => "Log in to see your avatar",
                         (_, true, _) | (_, _, true) => "Loading avatar image…",
                         _ => "Image not ready · use Refresh",
                     };
                     ui.painter().text(rect.center_bottom() - Vec2::new(0.0, 63.0), egui::Align2::CENTER_CENTER,
-                        caption, FontId::proportional(13.0), MUTED);
+                        caption, FontId::proportional(13.0), style::colors(ui.ctx()).muted);
                 }
             }
-            if self.dirty() { ui.label(RichText::new("Unsaved changes").size(12.0).color(MUTED)); }
+            if self.dirty() { ui.label(RichText::new("Unsaved changes").size(12.0).color(style::colors(ui.ctx()).muted)); }
             ui.horizontal_wrapped(|ui| {
                 if ui.add_enabled(self.user_id.is_some() && !self.offline && !self.viewer.loading, egui::Button::new("Refresh")).clicked()
                     && let Some(user) = self.user_id {
@@ -375,7 +375,7 @@ impl AvatarEditor {
             });
             ui.add_space(12.0);
             if self.session.is_some() {
-                if ui.add_enabled(self.can_edit() && self.dirty(), egui::Button::new(bold("Apply changes", 16.0)).fill(BLUE)
+                if ui.add_enabled(self.can_edit() && self.dirty(), egui::Button::new(bold("Apply changes", 16.0).color(style::TEXT)).fill(BLUE)
                     .min_size(Vec2::new(ui.available_width(), 42.0))).clicked() {
                     self.mutate(&ctx, Mutation::Apply { before: self.avatar.clone().unwrap(), after: self.draft.clone().unwrap() });
                 }
@@ -463,8 +463,8 @@ impl AvatarEditor {
                 false => "No items to show in this category.",
             };
             ui.add_space(28.0);
-            ui.label(RichText::new(caption).color(MUTED));
-            if self.session.is_none() { ui.label(RichText::new("Log in to browse items you own.").size(13.0).color(MUTED)); }
+            ui.label(RichText::new(caption).color(style::colors(ui.ctx()).muted));
+            if self.session.is_none() { ui.label(RichText::new("Log in to browse items you own.").size(13.0).color(style::colors(ui.ctx()).muted)); }
         }
         let columns = ((ui.available_width() + 12.0) / 138.0).floor().max(1.0) as usize;
         let width = ((ui.available_width() - 12.0 * (columns - 1) as f32) / columns as f32).floor();
@@ -496,7 +496,7 @@ impl AvatarEditor {
             self.request_images(&ctx, keys);
         }
         if let Some(error) = self.inventory_errors.get(&self.asset_type).cloned() {
-            ui.label(RichText::new(error).color(MUTED));
+            ui.label(RichText::new(error).color(style::colors(ui.ctx()).muted));
             if ui.button("Retry inventory").clicked() {
                 self.inventory_errors.remove(&self.asset_type);
                 self.load_inventory(&ctx, self.inventory.contains_key(&self.asset_type));
@@ -511,7 +511,7 @@ impl AvatarEditor {
     fn body_controls(&mut self, ui: &mut egui::Ui) {
         let enabled = self.can_edit();
         let Some(avatar) = self.draft.as_mut() else {
-            ui.label(RichText::new("Your body settings will load after you log in.").color(MUTED));
+            ui.label(RichText::new("Your body settings will load after you log in.").color(style::colors(ui.ctx()).muted));
             return;
         };
         let Some(rules) = &self.rules else { ui.label("Loading Roblox avatar rules…"); return };
@@ -533,11 +533,11 @@ impl AvatarEditor {
                         .step_by(rule.increment).text(label).fixed_decimals(2));
                     ui.add_space(8.0);
                 }
-                if avatar.player_avatar_type == "R6" { ui.label(RichText::new("Body scaling is available with R15.").color(MUTED)); }
+                if avatar.player_avatar_type == "R6" { ui.label(RichText::new("Body scaling is available with R15.").color(style::colors(ui.ctx()).muted)); }
             }
             if self.body_tab == BodyTab::Skin {
                 ui.label(bold("Skin tone", 19.0));
-                ui.label(RichText::new("Choose all body parts, or customize a region.").size(14.0).color(MUTED));
+                ui.label(RichText::new("Choose all body parts, or customize a region.").size(14.0).color(style::colors(ui.ctx()).muted));
                 ui.horizontal_wrapped(|ui| {
                     for (key, label) in [("All", "All"), ("headColor3", "Head"), ("torsoColor3", "Torso"),
                         ("leftArmColor3", "Left arm"), ("rightArmColor3", "Right arm"), ("leftLegColor3", "Left leg"), ("rightLegColor3", "Right leg")] {
@@ -553,7 +553,7 @@ impl AvatarEditor {
                         };
                         let (rect, response) = ui.allocate_exact_size(Vec2::splat(34.0), Sense::click());
                         ui.painter().circle_filled(rect.center(), 14.0, color.color());
-                        if selected { ui.painter().circle_stroke(rect.center(), 16.0, Stroke::new(2.0, TEXT)); }
+                        if selected { ui.painter().circle_stroke(rect.center(), 16.0, Stroke::new(2.0, style::colors(ui.ctx()).text)); }
                         if response.on_hover_text(&color.name).clicked() {
                             for (key, value) in &mut avatar.body_color3s {
                                 if self.body_region == "All" || key == self.body_region { *value = color.hex_color.trim_start_matches('#').to_owned(); }
@@ -588,7 +588,7 @@ impl AvatarEditor {
         ui.add(egui::TextEdit::singleline(&mut self.search).hint_text("Search your characters").desired_width(f32::INFINITY));
         if self.outfits.is_empty() {
             ui.add_space(30.0);
-            ui.label(RichText::new("No saved characters to show.").color(MUTED));
+            ui.label(RichText::new("No saved characters to show.").color(style::colors(ui.ctx()).muted));
         }
         let outfits: Vec<_> = self.outfits.iter().filter(|outfit| outfit.name.to_lowercase().contains(&self.search.to_lowercase())).cloned().collect();
         self.request_images(&ctx, outfits.iter().map(|outfit| ImageKey::Outfit(outfit.id)).collect());
@@ -671,7 +671,7 @@ impl AvatarEditor {
                 if changed { meta["version"] = 1.into(); asset.meta = Some(meta); }
             });
             if !matches!(asset.asset_type.id, 8 | 42..=46 | 64..=72 | 79) {
-                ui.label(RichText::new("This item has no supported adjustments.").color(MUTED));
+                ui.label(RichText::new("This item has no supported adjustments.").color(style::colors(ui.ctx()).muted));
             }
             if ui.button("Done").clicked() { self.item_editor = None; }
         });
@@ -717,23 +717,23 @@ impl AvatarEditor {
 fn item_card(ui: &mut egui::Ui, name: &str, texture: Option<&egui::TextureHandle>, selected: bool, width: f32) -> egui::Response {
     let (rect, response) = ui.allocate_exact_size(Vec2::new(width, width + 50.0), Sense::click());
     let cover = Rect::from_min_size(rect.min, Vec2::splat(width));
-    ui.painter().rect_filled(cover, 9, HOVER);
+    ui.painter().rect_filled(cover, 9, style::colors(ui.ctx()).hover);
     if let Some(texture) = texture { egui::Image::new(texture).corner_radius(9).paint_at(ui, cover.shrink(4.0)); }
-    if texture.is_none() { style::icon(ui.painter(), cover.shrink(width * 0.35), "avatar", MUTED); }
+    if texture.is_none() { style::icon(ui.painter(), cover.shrink(width * 0.35), "avatar", style::colors(ui.ctx()).muted); }
     if selected || response.hovered() {
-        let color = match selected { true => TEXT, false => BORDER };
+        let color = match selected { true => style::colors(ui.ctx()).text, false => style::colors(ui.ctx()).border };
         ui.painter().rect_stroke(cover.shrink(1.0), 9, Stroke::new(2.0, color), egui::StrokeKind::Inside);
     }
     if selected {
-        ui.painter().circle_filled(cover.right_bottom() - Vec2::splat(15.0), 11.0, TEXT);
+        ui.painter().circle_filled(cover.right_bottom() - Vec2::splat(15.0), 11.0, style::colors(ui.ctx()).text);
         let center = cover.right_bottom() - Vec2::splat(15.0);
-        ui.painter().line_segment([center + Vec2::new(-5.0, 0.0), center + Vec2::new(-1.0, 4.0)], Stroke::new(2.0, BACKGROUND));
-        ui.painter().line_segment([center + Vec2::new(-1.0, 4.0), center + Vec2::new(5.0, -4.0)], Stroke::new(2.0, BACKGROUND));
+        ui.painter().line_segment([center + Vec2::new(-5.0, 0.0), center + Vec2::new(-1.0, 4.0)], Stroke::new(2.0, style::colors(ui.ctx()).background));
+        ui.painter().line_segment([center + Vec2::new(-1.0, 4.0), center + Vec2::new(5.0, -4.0)], Stroke::new(2.0, style::colors(ui.ctx()).background));
     }
-    let mut job = egui::text::LayoutJob::simple(name.into(), FontId::proportional(14.0), TEXT, width);
+    let mut job = egui::text::LayoutJob::simple(name.into(), FontId::proportional(14.0), style::colors(ui.ctx()).text, width);
     job.wrap.max_rows = 2;
     let galley = ui.painter().layout_job(job);
-    ui.painter().galley(cover.left_bottom() + Vec2::new(0.0, 8.0), galley, TEXT);
+    ui.painter().galley(cover.left_bottom() + Vec2::new(0.0, 8.0), galley, style::colors(ui.ctx()).text);
     response.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(name)
 }
 

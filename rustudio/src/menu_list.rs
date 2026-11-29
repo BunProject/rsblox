@@ -17,16 +17,16 @@ pub(crate) fn show(ui: &mut egui::Ui, id: &str, rows: &[(&str, bool)]) -> Option
             ui.add_enabled_ui(*enabled, |ui| {
                 let response = ui.interact(button, ui.id().with((id, index)), Sense::click());
                 response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, ui.is_enabled(), *label));
-                if response.is_pointer_button_down_on() { ui.painter().rect_filled(button, 0, style::STATE_PRESS); }
+                if response.is_pointer_button_down_on() { ui.painter().rect_filled(button, 0, style::colors(ui.ctx()).state_press); }
                 if response.has_focus() {
-                    ui.painter().rect_stroke(button.shrink(1.0), 0, Stroke::new(1.0, style::CONTENT), egui::StrokeKind::Inside);
+                    ui.painter().rect_stroke(button.shrink(1.0), 0, Stroke::new(1.0, style::colors(ui.ctx()).content), egui::StrokeKind::Inside);
                 }
-                let mut job = egui::text::LayoutJob::simple((*label).into(), FontId::new(20.0, egui::FontFamily::Name("bold".into())), style::CONTENT, (width - 44.0).max(0.0));
+                let mut job = egui::text::LayoutJob::simple((*label).into(), FontId::new(20.0, egui::FontFamily::Name("bold".into())), style::colors(ui.ctx()).content, (width - 44.0).max(0.0));
                 job.wrap.max_rows = 1;
                 job.wrap.break_anywhere = true;
                 let galley = ui.fonts_mut(|fonts| fonts.layout_job(job));
-                ui.painter().galley(Pos2::new(button.left() + 20.0, button.center().y - galley.size().y / 2.0), galley, style::CONTENT);
-                style::icon_variant(ui.painter(), Rect::from_center_size(button.right_center() - Vec2::new(17.0, 0.0), Vec2::splat(14.0)), "right", style::CONTENT, true);
+                ui.painter().galley(Pos2::new(button.left() + 20.0, button.center().y - galley.size().y / 2.0), galley, style::colors(ui.ctx()).content);
+                style::icon_variant(ui.painter(), Rect::from_center_size(button.right_center() - Vec2::new(17.0, 0.0), Vec2::splat(14.0)), "right", style::colors(ui.ctx()).content, true);
                 if response.clicked() {
                     response.request_focus();
                     chosen = Some(index);
@@ -35,7 +35,7 @@ pub(crate) fn show(ui: &mut egui::Ui, id: &str, rows: &[(&str, bool)]) -> Option
             });
             if !last {
                 ui.painter().rect_filled(Rect::from_min_max(Pos2::new(rect.left() + 20.0, rect.bottom() - 1.0), rect.max), 0,
-                    egui::Color32::from_rgba_unmultiplied(208, 217, 251, 41));
+                    style::colors(ui.ctx()).divider);
             }
         }
     });

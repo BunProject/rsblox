@@ -172,7 +172,7 @@ impl More {
         ui.horizontal(|ui| {
             ui.add_space(padding);
             if self.loading { ui.spinner(); ui.label("Loading…"); }
-            if self.offline { ui.label(RichText::new("Offline").color(style::MUTED)); }
+            if self.offline { ui.label(RichText::new("Offline").color(style::colors(ui.ctx()).muted)); }
             if let Some(error) = &self.error {
                 ui.label(error);
                 if ui.button("Retry").clicked() { self.request(ui.ctx()); }
@@ -248,7 +248,7 @@ impl More {
             Item::LogOut | Item::Unknown => unreachable!(),
         };
         let (rect, response) = ui.allocate_exact_size(Vec2::splat(size), Sense::click());
-        ui.painter().rect_filled(rect, 8, style::HOVER);
+        ui.painter().rect_filled(rect, 8, style::colors(ui.ctx()).hover);
         let now = ui.input(|input| input.time);
         let target = match response.hovered() || response.has_focus() { true => 0.08_f32, false => 0.0 };
         let hover_id = response.id.with("menu-hover");
@@ -266,10 +266,11 @@ impl More {
         };
         ui.ctx().data_mut(|data| data.insert_temp(hover_id, (alpha, velocity, now)));
         if (alpha - target).abs() > 0.0001 || velocity.abs() > 0.0001 { ui.ctx().request_repaint(); }
-        ui.painter().rect_filled(rect, 8, egui::Color32::from_rgba_unmultiplied(208, 217, 251, (alpha * 255.0).round() as u8));
+        let state = style::colors(ui.ctx()).state;
+        ui.painter().rect_filled(rect, 8, egui::Color32::from_rgba_unmultiplied(state.r(), state.g(), state.b(), (alpha * 255.0).round() as u8));
         let font = FontId::new(20.0, egui::FontFamily::Name("bold".into()));
         let line_height = ui.fonts_mut(|fonts| fonts.row_height(&font));
-        let mut job = egui::text::LayoutJob::simple(label.into(), font, style::CONTENT, size - 24.0);
+        let mut job = egui::text::LayoutJob::simple(label.into(), font, style::colors(ui.ctx()).content, size - 24.0);
         job.halign = egui::Align::Center;
         job.wrap.max_rows = 2;
         job.wrap.break_anywhere = false;
@@ -277,9 +278,9 @@ impl More {
         let title_y = rect.center().y - line_height / 2.0 + match glyph.is_empty() { true => 0.0, false => 28.0 };
         if !glyph.is_empty() {
             let icon = Rect::from_center_size(rect.center() - Vec2::new(0.0, 4.0 + line_height / 2.0), Vec2::splat(48.0));
-            style::icon(ui.painter(), icon, glyph, style::CONTENT);
+            style::icon(ui.painter(), icon, glyph, style::colors(ui.ctx()).content);
         }
-        ui.painter().galley(Pos2::new(rect.center().x, title_y), title, style::CONTENT);
+        ui.painter().galley(Pos2::new(rect.center().x, title_y), title, style::colors(ui.ctx()).content);
         response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, ui.is_enabled(), label));
         response.on_hover_cursor(egui::CursorIcon::PointingHand)
     }

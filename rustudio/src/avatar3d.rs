@@ -3,7 +3,7 @@ use egui::{Rect, RichText, Vec2};
 use crate::account::{Result, RobloxSession};
 use crate::avatar_model::{self, Scene};
 use crate::avatar3d_gpu::{Camera, Gpu};
-use crate::style::{self, HOVER, MUTED};
+use crate::style;
 
 pub(crate) struct Viewer {
     pub three_dimensional: bool,
@@ -79,7 +79,7 @@ impl Viewer {
     pub fn show(&mut self, ui: &mut egui::Ui, size: Vec2) {
         if !self.requested && self.user.is_some() { self.refresh(ui.ctx()); }
         let (rect, response) = ui.allocate_exact_size(size, egui::Sense::click_and_drag());
-        ui.painter().rect_filled(rect, 8.0, HOVER);
+        ui.painter().rect_filled(rect, 8.0, style::colors(ui.ctx()).hover);
         if response.dragged() { self.camera.drag(response.drag_motion()); }
         if response.hovered() {
             let (scroll, zoom) = ui.input_mut(|input| {
@@ -103,9 +103,9 @@ impl Viewer {
         }
         if let Some(error) = &self.error {
             let error_rect = Rect::from_min_max(egui::pos2(rect.left() + 16.0, rect.bottom() - 64.0), rect.right_bottom() - Vec2::splat(16.0));
-            ui.put(error_rect, egui::Label::new(RichText::new(error).size(12.0).color(MUTED)).wrap());
+            ui.put(error_rect, egui::Label::new(RichText::new(error).size(12.0).color(style::colors(ui.ctx()).muted)).wrap());
         }
-        if self.gpu.is_none() { style::icon(ui.painter(), Rect::from_center_size(rect.center(), Vec2::splat(64.0)), "avatar", MUTED); }
+        if self.gpu.is_none() { style::icon(ui.painter(), Rect::from_center_size(rect.center(), Vec2::splat(64.0)), "avatar", style::colors(ui.ctx()).muted); }
     }
 }
 

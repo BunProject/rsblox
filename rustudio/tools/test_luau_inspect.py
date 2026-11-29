@@ -94,6 +94,43 @@ class OriginalBytecodeTests(unittest.TestCase):
         self.assertEqual(describe(protos[43167], tail[0]), "R0(R1); returns=all")
         self.assertEqual(describe(protos[43167], tail[1]), "return R0..top")
 
+    def test_color_mode_uses_original_light_tokens_and_per_user_theme_menu(self):
+        light, _ = parse(self.modules[2438][2])
+        tokens = data_table(light[0], (1,))
+        for group, name, rgb in [
+            ("Surface", "Surface_0", (255, 255, 255)),
+            ("Surface", "Surface_100", (247, 247, 248)),
+            ("Surface", "Surface_300", (247, 247, 248)),
+            ("ActionEmphasis", "Foreground", (247, 247, 248)),
+            ("Content", "Emphasis", (32, 34, 39)),
+            ("Content", "Default", (73, 77, 90)),
+            ("Content", "Muted", (106, 111, 129)),
+            ("State", "Hover", (27, 37, 75)),
+            ("Stroke", "Emphasis", (27, 37, 75)),
+        ]:
+            color = tokens["Color"][group][name]
+            self.assertEqual(tuple(round(value * 255) for value in color["Color3"]["Color3"]), rgb)
+        self.assertEqual(tokens["Color"]["State"]["Hover"]["Transparency"], 0.92)
+        self.assertEqual(tokens["Color"]["Stroke"]["Emphasis"]["Transparency"], 0.84)
+        self.assertEqual(tokens["Size"]["Size_1200"], 48)
+        deferred, _ = parse(self.modules[22][2])
+        bundled, _ = parse(self.modules[21][2])
+        render = [describe(deferred[2828], instruction) for instruction in instructions(deferred[2828])]
+        self.assertLess(render.index("R44 = R44['System']"), render.index("R45 = R45['Dark']"))
+        self.assertLess(render.index("R45 = R45['Dark']"), render.index("R46 = R46['Light']"))
+        self.assertIn("DeviceLevelThemeLocalStorageKey", deferred[2821].constants)
+        self.assertIn("decodeInternal", deferred[2821].constants)
+        self.assertIn("userId", deferred[2839].constants)
+        self.assertIn("setTheme", deferred[2836].constants)
+        self.assertIn("isSystemThemeAvailable", bundled[50551].constants)
+        constants = next(constant(bundled[50513], index) for index, value in enumerate(bundled[50513].constants)
+                         if isinstance(value, tuple) and value[0] == "table-values" and "CONTEXTUAL_SLIDER_BASE_WIDTH" in constant(bundled[50513], index))
+        self.assertEqual(constants["CONTEXTUAL_SLIDER_BASE_WIDTH"], 310)
+        migration, entry = parse(self.modules[191][2])
+        icons = data_table(migration[entry])["uiblox"]
+        self.assertEqual(icons["truncate_arrows/actions_truncationExpand"], {"name": "chevron-large-down", "variant": "Regular"})
+        self.assertEqual(icons["truncate_arrows/actions_truncationCollapse"], {"name": "chevron-large-up", "variant": "Regular"})
+
     def test_more_icons_follow_the_actual_builder_migration_not_legacy_sprite_offsets(self):
         protos, entry = parse(self.modules[191][2])
         migration = data_table(protos[entry])["uiblox"]

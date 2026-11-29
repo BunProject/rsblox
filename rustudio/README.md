@@ -19,6 +19,7 @@ The Home screen fetches public experience details, vote ratios and thumbnails in
 ```sh
 cargo run -- --offline                  # no network requests
 cargo run -- --size 1440x1000
+cargo run -- --device-preferences --theme light  # open preferences and select the real theme
 cargo build --release
 ```
 
@@ -50,13 +51,13 @@ See [build instructions](docs/BUILDING.md) for toolchain versions, local builds,
 
 ## What works
 
-- Dark native player shell with Home, Charts, Avatar and Connections navigation.
+- Dark/light/System native player shell with Home, Charts, Avatar and Connections navigation.
 - Responsive experience grid and a real account-backed Connections carousel.
 - Global experience search with real legacy autocomplete, arrow/pointer selection, Enter confirmation and clear/Cancel; local feed filters remain available offline.
 - Public experience metadata, ratings, and thumbnails from Roblox APIs.
 - Full-window experience pages with a large screenshot gallery, creator/metadata, About, game-pass Store, paginated Servers, favorites and working browser links.
 - Real Connections, incoming requests, people search, presence/headshots, request/accept/ignore/remove actions and pagination.
-- More → Settings: source-reconstructed desktop list with policy-selected Spending/Billing labels and a real persisted **Device Preferences → Reduce motion** control. Account/security/payment destinations and other preferences are still incomplete.
+- More → Settings: source-reconstructed desktop list with policy-selected Spending/Billing labels and a real persisted **Device Preferences → Reduce motion** control plus per-account **System / Dark / Light** color-mode selection. Account/security/payment destinations and other preferences are still incomplete.
 - The gear opens app tools with account management, refresh, Connections visibility and **Export log**: native desktop Save As or Android share/export chooser; bounded protocol/schema diagnostics without session credentials or response bodies. Explicit offline mode is also available.
 - **Ctrl+K** to focus search; **Escape** to cancel a search draft / dismiss a dialog.
 - PNG screenshot capture for checking the actual native window.

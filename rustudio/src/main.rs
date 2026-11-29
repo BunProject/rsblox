@@ -13,6 +13,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         match arg.as_str() {
             "--offline" => options.offline = true,
             "--avatar" => options.avatar = true,
+            "--device-preferences" => options.device_preferences = true,
+            "--theme" => options.theme = Some(match args.next().as_deref() {
+                Some("system") => egui::ThemePreference::System,
+                Some("dark") => egui::ThemePreference::Dark,
+                Some("light") => egui::ThemePreference::Light,
+                _ => return Err("Expected --theme system, dark, or light".into()),
+            }),
             "--avatar-user" => {
                 let user: u64 = args.next().ok_or("Missing user ID")?.parse()?;
                 if user == 0 { return Err("User ID must be positive".into()); }
@@ -38,7 +45,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 }
             }
             "--help" | "-h" => {
-                println!("rsblox — native Rust Roblox player client\n\nUsage: rsblox [--offline] [--avatar] [--avatar-user USER_ID] [--login] [--experience UNIVERSE_ID] [--size WIDTHxHEIGHT] [--screenshot FILE.png]\n\n--avatar-user opens a read-only public avatar and does not restore a saved login.");
+                println!("rsblox — native Rust Roblox player client\n\nUsage: rsblox [--offline] [--avatar] [--avatar-user USER_ID] [--login] [--device-preferences] [--theme system|dark|light] [--experience UNIVERSE_ID] [--size WIDTHxHEIGHT] [--screenshot FILE.png]\n\n--avatar-user opens a read-only public avatar and does not restore a saved login.");
                 return Ok(());
             }
             "--version" | "-V" => {

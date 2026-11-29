@@ -4,7 +4,9 @@ use egui::{RichText, Vec2};
 use crate::account::{Result, RobloxSession};
 use crate::avatar_api::public_json;
 use crate::catalog::Experience;
-use crate::style::{self, BLUE, HOVER, MUTED, bold};
+use crate::style::{self, BLUE, bold};
+#[cfg(test)]
+use crate::style::HOVER;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 enum Tab { #[default] About, Store, Servers }
@@ -237,10 +239,10 @@ impl Details {
             ui.spacing_mut().item_spacing.x = 0.0;
             ui.spacing_mut().button_padding.x = 4.0;
             for (tab, name) in [(Tab::About, "About"), (Tab::Store, "Store"), (Tab::Servers, "Servers")] {
-                let color = match self.tab == tab { true => crate::style::TEXT, false => MUTED };
+                let color = match self.tab == tab { true => style::colors(ui.ctx()).text, false => style::colors(ui.ctx()).muted };
                 let response = ui.add_sized([width, 42.0], egui::Button::new(bold(name, font_size).color(color)).frame(false));
                 if response.clicked() { self.tab = tab; self.error = None; self.load_tab(&ctx, false); }
-                if self.tab == tab { ui.painter().line_segment([response.rect.left_bottom(), response.rect.right_bottom()], egui::Stroke::new(2.0, crate::style::TEXT)); }
+                if self.tab == tab { ui.painter().line_segment([response.rect.left_bottom(), response.rect.right_bottom()], egui::Stroke::new(2.0, style::colors(ui.ctx()).text)); }
             }
         });
         ui.separator();
@@ -256,7 +258,7 @@ impl Details {
                         ("Updated", m.updated.split('T').next().unwrap_or(&m.updated).to_owned()), ("Genre", m.genre.clone())];
                     ui.horizontal_wrapped(|ui| {
                         for (label, value) in stats {
-                            ui.allocate_ui(Vec2::new(130.0, 64.0), |ui| { ui.label(RichText::new(label).color(MUTED)); ui.label(bold(value, 18.0)); });
+                            ui.allocate_ui(Vec2::new(130.0, 64.0), |ui| { ui.label(RichText::new(label).color(style::colors(ui.ctx()).muted)); ui.label(bold(value, 18.0)); });
                         }
                     });
                 }
@@ -264,12 +266,12 @@ impl Details {
             Tab::Store => {
                 ui.label(bold("Passes", 22.0));
                 for pass in &self.passes {
-                    egui::Frame::new().fill(HOVER).corner_radius(8).inner_margin(12).show(ui, |ui| {
+                    egui::Frame::new().fill(style::colors(ui.ctx()).hover).corner_radius(8).inner_margin(12).show(ui, |ui| {
                         ui.set_width(ui.available_width());
                         ui.horizontal_wrapped(|ui| {
                             ui.label(bold(&pass.name, 17.0));
                             let price = match (pass.is_for_sale, pass.price) { (true, Some(price)) => format!("R$ {price}"), _ => "Off Sale".into() };
-                            ui.label(RichText::new(price).color(MUTED));
+                            ui.label(RichText::new(price).color(style::colors(ui.ctx()).muted));
                             if ui.button("View ↗").clicked() { ctx.open_url(egui::OpenUrl::new_tab(format!("https://www.roblox.com/game-pass/{}", pass.id))); }
                         });
                     });
@@ -280,11 +282,11 @@ impl Details {
             Tab::Servers => {
                 ui.label(bold("Other Servers", 22.0));
                 for server in &self.servers {
-                    egui::Frame::new().fill(HOVER).corner_radius(8).inner_margin(12).show(ui, |ui| {
+                    egui::Frame::new().fill(style::colors(ui.ctx()).hover).corner_radius(8).inner_margin(12).show(ui, |ui| {
                         ui.set_width(ui.available_width());
                         ui.horizontal_wrapped(|ui| {
                             ui.label(bold(format!("{} of {} players", server.playing, server.max_players), 18.0));
-                            if let Some(ping) = server.ping { ui.label(RichText::new(format!("{ping} ms")).color(MUTED)); }
+                            if let Some(ping) = server.ping { ui.label(RichText::new(format!("{ping} ms")).color(style::colors(ui.ctx()).muted)); }
                             ui.add_enabled(false, egui::Button::new("Join")).on_disabled_hover_text("Unavailable.");
                         });
                     });
@@ -306,9 +308,9 @@ impl Details {
 
     fn hero(&mut self, ui: &mut egui::Ui, width: f32) {
         let (rect, _) = ui.allocate_exact_size(Vec2::new(width, width * 9.0 / 16.0), egui::Sense::hover());
-        ui.painter().rect_filled(rect, 12, HOVER);
+        ui.painter().rect_filled(rect, 12, style::colors(ui.ctx()).hover);
         if let Some(texture) = self.media.get(self.selected_media) { egui::Image::new(texture).corner_radius(12).paint_at(ui, rect); }
-        if self.media.is_empty() { style::logo(ui.painter(), rect.center(), rect.height() * 0.25, HOVER); }
+        if self.media.is_empty() { style::logo(ui.painter(), rect.center(), rect.height() * 0.25, style::colors(ui.ctx()).hover); }
         if self.media.is_empty() && self.media_loading { ui.put(egui::Rect::from_center_size(rect.center(), Vec2::splat(28.0)), egui::Spinner::new()); }
         if self.media.len() > 1 {
             ui.horizontal(|ui| {
@@ -318,7 +320,7 @@ impl Details {
                 let start = self.selected_media.saturating_sub(visible / 2).min(self.media.len() - visible);
                 for i in start..start + visible {
                     let (dot, response) = ui.allocate_exact_size(Vec2::new(16.0, ui.spacing().interact_size.y), egui::Sense::click());
-                    let (radius, color) = match i == self.selected_media { true => (4.5, crate::style::TEXT), false => (3.0, MUTED) };
+                    let (radius, color) = match i == self.selected_media { true => (4.5, style::colors(ui.ctx()).text), false => (3.0, style::colors(ui.ctx()).muted) };
                     ui.painter().circle_filled(dot.center(), radius, color);
                     if response.clicked() { self.selected_media = i; }
                     response.on_hover_text(format!("Image {}", i + 1)).on_hover_cursor(egui::CursorIcon::PointingHand);
@@ -336,9 +338,9 @@ impl Details {
             let kind = match m.creator.kind.as_str() { "Group" => "communities", _ => "users" };
             ui.hyperlink_to(format!("By {}", game.creator), format!("https://www.roblox.com/{kind}/{}", m.creator.id));
         }
-        if self.metadata.is_none() { ui.label(RichText::new(format!("By {}", game.creator)).color(MUTED)); }
+        if self.metadata.is_none() { ui.label(RichText::new(format!("By {}", game.creator)).color(style::colors(ui.ctx()).muted)); }
         ui.add_space(16.0);
-        ui.add_enabled(false, egui::Button::new(bold("Play", 20.0)).fill(BLUE).min_size(Vec2::new(ui.available_width(), 52.0)))
+        ui.add_enabled(false, egui::Button::new(bold("Play", 20.0).color(style::TEXT)).fill(BLUE).min_size(Vec2::new(ui.available_width(), 52.0)))
             .on_disabled_hover_text("Unavailable.");
         ui.horizontal_wrapped(|ui| {
             let favorite = match self.favorite { Some(true) => "★ Favorited", _ => "☆ Favorite" };
@@ -348,8 +350,8 @@ impl Details {
             }
             let rating = game.rating.map(|n| format!("{n}%")).unwrap_or_else(|| "—".into());
             let (rect, _) = ui.allocate_exact_size(Vec2::splat(16.0), egui::Sense::hover());
-            style::icon(ui.painter(), rect, "like", MUTED);
-            ui.label(RichText::new(rating).color(MUTED));
+            style::icon(ui.painter(), rect, "like", style::colors(ui.ctx()).muted);
+            ui.label(RichText::new(rating).color(style::colors(ui.ctx()).muted));
         });
         if ui.add_enabled(game.place_id > 0, egui::Button::new("View on Roblox ↗")).clicked() { ui.ctx().open_url(egui::OpenUrl::new_tab(game.url())); }
         login

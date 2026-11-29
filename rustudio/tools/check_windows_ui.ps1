@@ -22,9 +22,13 @@ if ($ReferenceFonts) {
     $fontMode = 'portable-reference'
 }
 $captures = @(
-    @{ Name = 'home-desktop'; Arguments = @('--size', '1440x1000') },
-    @{ Name = 'home-narrow'; Arguments = @('--size', '700x500') },
-    @{ Name = 'avatar-signed-out'; Arguments = @('--offline', '--avatar', '--size', '1440x1000') }
+    @{ Name = 'home-desktop'; Arguments = @('--theme', 'dark', '--size', '1440x1000') },
+    @{ Name = 'home-narrow'; Arguments = @('--theme', 'dark', '--size', '700x500') },
+    @{ Name = 'avatar-signed-out'; Arguments = @('--theme', 'dark', '--offline', '--avatar', '--size', '1440x1000') },
+    @{ Name = 'device-preferences-dark'; Arguments = @('--offline', '--device-preferences', '--theme', 'dark', '--size', '1440x1000') },
+    @{ Name = 'device-preferences-light'; Arguments = @('--offline', '--device-preferences', '--theme', 'light', '--size', '1440x1000') },
+    @{ Name = 'device-preferences-light-narrow'; Arguments = @('--offline', '--device-preferences', '--theme', 'light', '--size', '700x500') },
+    @{ Name = 'avatar-light'; Arguments = @('--offline', '--avatar', '--theme', 'light', '--size', '1440x1000') }
 )
 $results = foreach ($capture in $captures) {
     $image = Join-Path $output ($capture.Name + '.png')

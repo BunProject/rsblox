@@ -24,13 +24,17 @@ use egui::{Align2, FontId, Pos2, Rect, RichText, Sense, Stroke, Vec2};
 use std::path::PathBuf;
 use std::sync::mpsc::{self, Receiver};
 use std::time::{Duration, Instant};
-use style::{BACKGROUND, HOVER, MUTED, TEXT, bold, icon};
+use style::{bold, icon};
+#[cfg(test)]
+use style::{HOVER, MUTED, TEXT};
 
 #[derive(Default)]
 pub struct LaunchOptions {
     pub offline: bool,
     pub screenshot: Option<PathBuf>,
     pub avatar: bool,
+    pub device_preferences: bool,
+    pub theme: Option<egui::ThemePreference>,
     pub avatar_user: Option<u64>,
     pub login: bool,
     pub experience: Option<u64>,
@@ -118,7 +122,11 @@ impl ClientApp {
             more: more::More::new(options.offline),
             preferences: settings::Preferences::default(),
             detail_return: Page::Home,
-            page: match options.avatar || options.avatar_user.is_some() { true => Page::Avatar, false => Page::Home },
+            page: match (options.device_preferences, options.avatar || options.avatar_user.is_some()) {
+                (true, _) => Page::DevicePreferences,
+                (_, true) => Page::Avatar,
+                _ => Page::Home,
+            },
             options,
             search: String::new(),
             search_suggestions: search::Suggestions::default(),
@@ -146,6 +154,14 @@ impl ClientApp {
 
     fn poll(&mut self, ctx: &egui::Context) {
         let user = self.account.session.as_ref().map(|session| session.profile.id);
+        self.preferences.set_user(ctx, user);
+        if !self.account.busy && let Some(theme) = self.options.theme.take() {
+            self.preferences.select_color_mode(ctx, match theme {
+                egui::ThemePreference::System => settings::ColorMode::System,
+                egui::ThemePreference::Dark => settings::ColorMode::Dark,
+                egui::ThemePreference::Light => settings::ColorMode::Light,
+            });
+        }
         if self.navigation_user != user {
             self.search_suggestions.close();
             self.navigation_user = user;
@@ -229,6 +245,9 @@ impl ClientApp {
         self.details.poll(&ctx);
         self.more.sync_session(self.account.session.clone());
         self.more.poll();
+        if egui::Popup::is_any_open(&ctx) && ctx.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::Escape)) {
+            egui::Popup::close_all(&ctx);
+        }
         if ctx.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::Escape)) {
             self.search_suggestions.close();
             ctx.memory_mut(|memory| memory.surrender_focus(egui::Id::new("experience-search")));
@@ -268,7 +287,7 @@ impl ClientApp {
         }
         if self.page == Page::Avatar && !self.search_query().is_empty() { self.page = Page::All; }
         egui::CentralPanel::default()
-            .frame(egui::Frame::new().fill(BACKGROUND).inner_margin(match self.page { Page::More | Page::About | Page::SafetySupport | Page::AppInformation | Page::Settings | Page::DevicePreferences => egui::Margin::ZERO, _ => egui::Margin::symmetric(32, 22) }))
+            .frame(egui::Frame::new().fill(style::colors(ui.ctx()).background).inner_margin(match self.page { Page::More | Page::About | Page::SafetySupport | Page::AppInformation | Page::Settings | Page::DevicePreferences => egui::Margin::ZERO, _ => egui::Margin::symmetric(32, 22) }))
             .show(ui, |ui| {
                 egui::ScrollArea::vertical().id_salt(("page", self.page as u8, self.search_query().is_empty(), self.details.game.as_ref().map(|game| game.universe_id), self.collection.as_deref()))
                     .auto_shrink([false, false]).show(ui, |ui| self.content(ui));
@@ -282,11 +301,11 @@ impl ClientApp {
 
     fn navigation(&mut self, ui: &mut egui::Ui) {
         egui::Panel::left("navigation").exact_size(64.0).resizable(false).show_separator_line(false)
-            .frame(egui::Frame::new().fill(BACKGROUND).inner_margin(egui::Margin::same(6)))
+            .frame(egui::Frame::new().fill(style::colors(ui.ctx()).background).inner_margin(egui::Margin::same(6)))
             .show(ui, |ui| {
                 ui.spacing_mut().item_spacing.y = 0.0;
                 let (rect, response) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 48.0), Sense::click());
-                style::logo(ui.painter(), rect.center(), 27.0, BACKGROUND);
+                style::logo(ui.painter(), rect.center(), 27.0, style::colors(ui.ctx()).background);
                 if response.on_hover_text("rsblox Home").clicked() {
                     self.go(Page::Home);
                 }
@@ -302,12 +321,12 @@ impl ClientApp {
                         // NavigationTab stacked: icon 28, line 14, gap 4, top/bottom padding 8.
                         let (rect, response) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 62.0), Sense::click());
                         let state = match (response.is_pointer_button_down_on(), response.hovered() || response.has_focus()) {
-                            (true, _) => style::STATE_PRESS,
-                            (false, true) => style::STATE_HOVER,
+                            (true, _) => style::colors(ui.ctx()).state_press,
+                            (false, true) => style::colors(ui.ctx()).state_hover,
                             _ => egui::Color32::TRANSPARENT,
                         };
                         ui.painter().rect_filled(rect, 8, state);
-                        let color = match active { true => TEXT, false => style::CONTENT };
+                        let color = match active { true => style::colors(ui.ctx()).text, false => style::colors(ui.ctx()).content };
                         let icon_rect = Rect::from_center_size(rect.center_top() + Vec2::new(0.0, 22.0), Vec2::splat(28.0));
                         match name {
                             "Avatar" => {
@@ -332,7 +351,7 @@ impl ClientApp {
                     });
                 }
                 ui.with_layout(egui::Layout::bottom_up(egui::Align::Center), |ui| {
-                    ui.label(RichText::new("rsblox").size(11.0).color(MUTED));
+                    ui.label(RichText::new("rsblox").size(11.0).color(style::colors(ui.ctx()).muted));
                     if style::icon_button(ui, "settings", "Settings").clicked() {
                         self.dialog = Some(Dialog::Settings);
                     }
@@ -342,7 +361,7 @@ impl ClientApp {
 
     fn top_bar(&mut self, ui: &mut egui::Ui) {
         egui::Panel::top("top-bar").exact_size(64.0).resizable(false).show_separator_line(false)
-            .frame(egui::Frame::new().fill(BACKGROUND).inner_margin(egui::Margin::symmetric(32, 12)))
+            .frame(egui::Frame::new().fill(style::colors(ui.ctx()).background).inner_margin(egui::Margin::symmetric(32, 12)))
             .show(ui, |ui| {
                 if matches!(self.page, Page::About | Page::SafetySupport | Page::AppInformation | Page::Settings | Page::DevicePreferences) {
                     if about::header(ui, matches!(self.page, Page::About | Page::SafetySupport | Page::Settings)) {
@@ -355,7 +374,7 @@ impl ClientApp {
                     let label = self.account.session.as_ref()
                         .map(|session| session.profile.name.chars().take(match narrow { true => 8, false => 16 }).collect::<String>())
                         .unwrap_or_else(|| "Log In".into());
-                    let account_width = ui.painter().layout_no_wrap(label.clone(), FontId::new(14.0, egui::FontFamily::Name("bold".into())), TEXT).size().x + 28.0;
+                    let account_width = ui.painter().layout_no_wrap(label.clone(), FontId::new(14.0, egui::FontFamily::Name("bold".into())), style::colors(ui.ctx()).text).size().x + 28.0;
                     let reserved = account_width.max(84.0) + match narrow { true => 16.0, false => 166.0 };
                     let width = (ui.available_width() - reserved).clamp(170.0, 720.0);
                     match self.search_suggestions.show(ui, &mut self.search, width, self.options.offline, self.account.session.clone()) {
@@ -375,7 +394,7 @@ impl ClientApp {
                         None => {},
                     }
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if ui.add(egui::Button::new(bold(label, 14.0).color(BACKGROUND)).fill(TEXT).min_size(Vec2::new(84.0, 36.0))).clicked() {
+                        if ui.add(egui::Button::new(bold(label, 14.0).color(style::colors(ui.ctx()).background)).fill(style::colors(ui.ctx()).text).min_size(Vec2::new(84.0, 36.0))).clicked() {
                             self.dialog = None;
                             self.account.open = true;
                         }
@@ -470,7 +489,7 @@ impl ClientApp {
         };
         let (heading, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 40.0), Sense::hover());
         ui.painter().text(heading.left_center(), Align2::LEFT_CENTER, title,
-            FontId::new(32.0, egui::FontFamily::Name("bold".into())), TEXT);
+            FontId::new(32.0, egui::FontFamily::Name("bold".into())), style::colors(ui.ctx()).text);
         let status = match (self.options.offline, self.feed().loading, self.feed().errors.is_empty()) {
             (true, _, _) => "Offline",
             (_, true, _) => "Loading…",
@@ -479,7 +498,7 @@ impl ClientApp {
         };
         if heading.width() > 520.0 {
             let status_rect = ui.painter().text(heading.right_center() - Vec2::new(8.0, 0.0),
-                Align2::RIGHT_CENTER, status, FontId::proportional(12.0), MUTED);
+                Align2::RIGHT_CENTER, status, FontId::proportional(12.0), style::colors(ui.ctx()).muted);
             if !self.feed().errors.is_empty() {
                 ui.interact(status_rect, egui::Id::new("network-status"), Sense::hover())
                     .on_hover_text(self.feed().errors.join("\n"));
@@ -501,14 +520,14 @@ impl ClientApp {
         let mut clicked = false;
         let (rect, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 30.0), Sense::hover());
         ui.painter().text(rect.left_center(), Align2::LEFT_CENTER, title,
-            FontId::new(22.0, egui::FontFamily::Name("bold".into())), TEXT);
+            FontId::new(22.0, egui::FontFamily::Name("bold".into())), style::colors(ui.ctx()).text);
         if see_all {
             let button = Rect::from_min_max(rect.right_top() - Vec2::new(88.0, 0.0), rect.right_bottom() - Vec2::new(8.0, 0.0));
             let response = ui.interact(button, ui.id().with(("see-all", title)), Sense::click());
             if response.hovered() {
-                ui.painter().rect_filled(button, 6, HOVER);
+                ui.painter().rect_filled(button, 6, style::colors(ui.ctx()).hover);
             }
-            ui.painter().text(button.center(), Align2::CENTER_CENTER, "See All  ›", FontId::proportional(14.0), TEXT);
+            ui.painter().text(button.center(), Align2::CENTER_CENTER, "See All  ›", FontId::proportional(14.0), style::colors(ui.ctx()).text);
             clicked = response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked();
         }
         clicked
@@ -548,7 +567,7 @@ impl ClientApp {
             ui.label(match self.options.offline { true => "You're offline.", false => "No experiences available." });
         }
         if let Some(error) = self.feed().errors.first().cloned() {
-            ui.label(RichText::new(error).color(MUTED));
+            ui.label(RichText::new(error).color(style::colors(ui.ctx()).muted));
             if ui.button("Retry").clicked() {
                 if !self.options.offline && !self.search_requested.is_empty() {
                     self.search_feed.prepare_search();
@@ -566,7 +585,7 @@ impl ClientApp {
 
     fn catalog_page(&mut self, ui: &mut egui::Ui, searching: bool) {
         if searching {
-            ui.label(RichText::new(format!("Results for “{}”", self.search_query())).color(MUTED));
+            ui.label(RichText::new(format!("Results for “{}”", self.search_query())).color(style::colors(ui.ctx()).muted));
             ui.add_space(12.0);
         }
         if !searching || self.options.offline {
@@ -600,7 +619,7 @@ impl ClientApp {
             ui.add_space(64.0);
             ui.vertical_centered(|ui| {
                 ui.label(bold("No experiences found", 24.0));
-                ui.label(RichText::new("Try another name, creator, or category.").color(MUTED));
+                ui.label(RichText::new("Try another name, creator, or category.").color(style::colors(ui.ctx()).muted));
                 if ui.button("Clear search and filters").clicked() {
                     self.search.clear(); self.category = "All".into();
                     self.search_requested.clear(); self.search_dispatched.clear();
@@ -653,18 +672,18 @@ impl ClientApp {
         let response = egui::Modal::new(egui::Id::new("client-dialog")).show(ctx, |ui| {
             ui.set_width((ctx.content_rect().width() - 80.0).clamp(240.0, 520.0));
             ui.label(bold("Settings", 24.0));
-            ui.label(RichText::new(format!("rsblox {}", env!("CARGO_PKG_VERSION"))).color(MUTED));
+            ui.label(RichText::new(format!("rsblox {}", env!("CARGO_PKG_VERSION"))).color(style::colors(ui.ctx()).muted));
             ui.separator();
             ui.checkbox(&mut self.show_preview, "Show Connections");
             let account = self.account.session.as_ref().map(|session| session.profile.display())
                 .unwrap_or_else(|| "Not signed in".into());
-            ui.label(RichText::new(account).color(MUTED));
+            ui.label(RichText::new(account).color(style::colors(ui.ctx()).muted));
             if ui.button("Manage account").clicked() {
                 self.dialog = None;
                 self.account.open = true;
             }
             if let Some(error) = &self.account.error {
-                ui.label(RichText::new(error).size(13.0).color(MUTED));
+                ui.label(RichText::new(error).size(13.0).color(style::colors(ui.ctx()).muted));
             }
             if ui.add_enabled(!self.feed().loading && !self.options.offline, egui::Button::new("Refresh experiences")).clicked() {
                 self.refresh(ctx);
@@ -685,12 +704,12 @@ impl ClientApp {
                     ctx.request_repaint();
                 });
             }
-            if let Some(status) = &self.log_status { ui.label(RichText::new(status).size(12.0).color(MUTED)); }
+            if let Some(status) = &self.log_status { ui.label(RichText::new(status).size(12.0).color(style::colors(ui.ctx()).muted)); }
             if self.options.offline {
-                ui.label(RichText::new("Offline mode: network requests are disabled.").color(MUTED));
+                ui.label(RichText::new("Offline mode: network requests are disabled.").color(style::colors(ui.ctx()).muted));
             }
             for error in self.home.errors.iter().chain(&self.charts.errors) {
-                ui.label(RichText::new(error).size(12.0).color(MUTED));
+                ui.label(RichText::new(error).size(12.0).color(style::colors(ui.ctx()).muted));
             }
             ui.add_space(12.0);
             if ui.button("Close").clicked() {
@@ -812,22 +831,22 @@ fn game_card(ui: &mut egui::Ui, game: &Experience, texture: Option<&egui::Textur
     let cover = Rect::from_min_size(rect.min, Vec2::splat(width));
     artwork(ui, cover, texture, unavailable);
     if response.hovered() {
-        ui.painter().rect_stroke(cover.expand(2.0), 10, Stroke::new(2.0, MUTED), egui::StrokeKind::Outside);
+        ui.painter().rect_stroke(cover.expand(2.0), 10, Stroke::new(2.0, style::colors(ui.ctx()).muted), egui::StrokeKind::Outside);
     }
     let painter = ui.painter().with_clip_rect(rect);
     let font = FontId::new(16.0, egui::FontFamily::Name("bold".into()));
-    let mut job = egui::text::LayoutJob::simple(game.name.clone(), font, TEXT, width);
+    let mut job = egui::text::LayoutJob::simple(game.name.clone(), font, style::colors(ui.ctx()).text, width);
     job.wrap.max_rows = 2;
     job.wrap.break_anywhere = false;
     let galley = painter.layout_job(job);
-    painter.galley(cover.left_bottom() + Vec2::new(0.0, 9.0), galley, TEXT);
+    painter.galley(cover.left_bottom() + Vec2::new(0.0, 9.0), galley, style::colors(ui.ctx()).text);
     let baseline = rect.bottom() - 12.0;
-    icon(&painter, Rect::from_center_size(Pos2::new(rect.left() + 7.0, baseline), Vec2::splat(14.0)), "like", MUTED);
+    icon(&painter, Rect::from_center_size(Pos2::new(rect.left() + 7.0, baseline), Vec2::splat(14.0)), "like", style::colors(ui.ctx()).muted);
     let rating = game.rating.map(|rating| format!("{rating}%")).unwrap_or_else(|| "—".into());
-    painter.text(Pos2::new(rect.left() + 19.0, baseline), Align2::LEFT_CENTER, rating, FontId::proportional(13.0), MUTED);
-    icon(&painter, Rect::from_center_size(Pos2::new(rect.left() + 76.0, baseline), Vec2::splat(14.0)), "avatar", MUTED);
+    painter.text(Pos2::new(rect.left() + 19.0, baseline), Align2::LEFT_CENTER, rating, FontId::proportional(13.0), style::colors(ui.ctx()).muted);
+    icon(&painter, Rect::from_center_size(Pos2::new(rect.left() + 76.0, baseline), Vec2::splat(14.0)), "avatar", style::colors(ui.ctx()).muted);
     let playing = game.playing.map(catalog::compact).unwrap_or_else(|| "—".into());
-    painter.text(Pos2::new(rect.left() + 89.0, baseline), Align2::LEFT_CENTER, playing, FontId::proportional(13.0), MUTED);
+    painter.text(Pos2::new(rect.left() + 89.0, baseline), Align2::LEFT_CENTER, playing, FontId::proportional(13.0), style::colors(ui.ctx()).muted);
     let caption = match game.creator.is_empty() { true => game.name.clone(), false => format!("{}\nBy {}", game.name, game.creator) };
     response.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(caption)
 }
@@ -1667,5 +1686,92 @@ mod tests {
         assert!(texts(&frame(&mut app, &ctx, 1440.0)).contains("Log in to Roblox"));
         click_text(&mut app, &ctx, "Close");
         assert!(!app.account.open);
+    }
+
+    #[test]
+    fn color_mode_dropdown_changes_real_routes_and_escape_closes_only_the_menu() {
+        let ctx = egui::Context::default();
+        let mut app = offline_app(&ctx);
+        app.more.use_reference_policy();
+        app.go(Page::DevicePreferences);
+        let output = frame(&mut app, &ctx, 1440.0);
+        assert!(output.shapes.iter().any(|shape| matches!(&shape.shape,
+            egui::Shape::Rect(rect) if rect.rect.size() == Vec2::new(310.0, 48.0))));
+        click_text(&mut app, &ctx, "Dark");
+        let output = frame(&mut app, &ctx, 1440.0);
+        assert!(texts(&output).contains("System") && texts(&output).contains("Light"));
+        input_frame(&mut app, &ctx, vec![egui::Event::Key {
+            key: egui::Key::Escape, physical_key: None, pressed: true, repeat: false, modifiers: egui::Modifiers::NONE,
+        }]);
+        assert_eq!(app.page, Page::DevicePreferences);
+        assert!(!egui::Popup::is_any_open(&ctx));
+        input_frame(&mut app, &ctx, vec![egui::Event::Key {
+            key: egui::Key::Escape, physical_key: None, pressed: false, repeat: false, modifiers: egui::Modifiers::NONE,
+        }]);
+        click_text(&mut app, &ctx, "Dark");
+        click_text(&mut app, &ctx, "Light");
+        assert_eq!(app.preferences.color_mode(), settings::ColorMode::Light);
+        assert_eq!(ctx.theme(), egui::Theme::Light);
+        for (page, label, expected) in [
+            (Page::Home, "Home", egui::Color32::from_rgb(32, 34, 39)),
+            (Page::Charts, "Charts", egui::Color32::from_rgb(32, 34, 39)),
+            (Page::Settings, "Account Info", egui::Color32::from_rgb(73, 77, 90)),
+            (Page::About, "App Information", egui::Color32::from_rgb(73, 77, 90)),
+            (Page::AppInformation, "Licensing", egui::Color32::from_rgb(32, 34, 39)),
+            (Page::DevicePreferences, "Reduce motion", egui::Color32::from_rgb(73, 77, 90)),
+        ] {
+            app.go(page);
+            for width in [1440.0, 700.0, 480.0] {
+                frame(&mut app, &ctx, width);
+                let output = frame(&mut app, &ctx, width);
+                let label = output.shapes.iter().find_map(|shape| match &shape.shape {
+                    egui::Shape::Text(text) if text.galley.text() == label && text.pos.x > 64.0 => Some(text),
+                    _ => None,
+                }).unwrap();
+                assert_eq!(label.galley.job.sections[0].format.color, expected);
+                assert!(label.pos.x + label.galley.size().x <= width, "{page:?} overflows at {width}");
+                assert_eq!(ctx.global_style().visuals.panel_fill, egui::Color32::WHITE);
+            }
+        }
+        app.go(Page::DevicePreferences);
+        click_text(&mut app, &ctx, "Light");
+        click_text(&mut app, &ctx, "Dark");
+        assert_eq!(ctx.theme(), egui::Theme::Dark);
+        assert_eq!(ctx.global_style().visuals.panel_fill, style::BACKGROUND);
+        assert!(!app.preferences.reduced_motion);
+    }
+
+    #[test]
+    fn launch_theme_applies_once_and_selected_controls_keep_emphasis_foreground() {
+        let ctx = egui::Context::default();
+        style::install(&ctx);
+        let mut app = ClientApp::new(&ctx, LaunchOptions { offline: true, device_preferences: true,
+            theme: Some(egui::ThemePreference::Light), ..Default::default() });
+        frame(&mut app, &ctx, 1440.0);
+        assert_eq!(app.page, Page::DevicePreferences);
+        assert_eq!(app.preferences.color_mode(), settings::ColorMode::Light);
+        assert!(app.options.theme.is_none());
+        app.go(Page::Avatar);
+        let output = frame(&mut app, &ctx, 700.0);
+        let selected = output.shapes.iter().find_map(|shape| match &shape.shape {
+            egui::Shape::Text(text) if text.galley.text() == "3D" => Some(text),
+            _ => None,
+        }).unwrap();
+        assert_eq!(selected.galley.job.sections[0].format.color, egui::Color32::PLACEHOLDER);
+        assert_eq!(selected.fallback_color, TEXT);
+        app.go(Page::DevicePreferences);
+        click_text(&mut app, &ctx, "Light");
+        for key in [egui::Key::ArrowDown, egui::Key::ArrowDown, egui::Key::Enter] {
+            input_frame(&mut app, &ctx, vec![egui::Event::Key {
+                key, physical_key: None, pressed: true, repeat: false, modifiers: egui::Modifiers::NONE,
+            }]);
+            input_frame(&mut app, &ctx, vec![egui::Event::Key {
+                key, physical_key: None, pressed: false, repeat: false, modifiers: egui::Modifiers::NONE,
+            }]);
+        }
+        assert_eq!(app.preferences.color_mode(), settings::ColorMode::Dark);
+        assert!(!egui::Popup::is_any_open(&ctx));
+        frame(&mut app, &ctx, 1440.0);
+        assert_eq!(ctx.theme(), egui::Theme::Dark);
     }
 }

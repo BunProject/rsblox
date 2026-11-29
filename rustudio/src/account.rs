@@ -12,7 +12,7 @@ use std::sync::{Arc, Mutex, mpsc};
 use std::time::Duration;
 use zeroize::{Zeroize, Zeroizing};
 
-use crate::style::{self, BACKGROUND, MUTED, TEXT};
+use crate::style;
 
 pub(crate) type Result<T> = std::result::Result<T, String>;
 const IDENTITY: &str = "https://users.roblox.com/v1/users/authenticated";
@@ -391,7 +391,7 @@ impl Account {
             if let Some(session) = &self.session {
                 ui.label(style::bold("Your account", 26.0));
                 ui.label(style::bold(session.profile.display(), 19.0));
-                ui.label(RichText::new(format!("Roblox ID: {}", session.profile.id)).color(MUTED));
+                ui.label(RichText::new(format!("Roblox ID: {}", session.profile.id)).color(style::colors(ui.ctx()).muted));
                 if ui.button("Open Roblox profile ↗").clicked() {
                     ctx.open_url(egui::OpenUrl::new_tab(format!("https://www.roblox.com/users/{}/profile", session.profile.id)));
                 }
@@ -399,7 +399,7 @@ impl Account {
             }
             if self.session.is_none() {
                 ui.label(style::bold("Log in to Roblox", 26.0));
-                ui.label(RichText::new("Use your browser to approve a login for rsblox. Your password stays on roblox.com.").color(MUTED));
+                ui.label(RichText::new("Use your browser to approve a login for rsblox. Your password stays on roblox.com.").color(style::colors(ui.ctx()).muted));
                 if offline { ui.label("Offline mode: restart without --offline to log in."); }
                 ui.add_enabled(!self.busy && !offline, egui::Checkbox::new(&mut self.remember, "Remember me in the system keyring"));
                 if let Some(code) = &self.code {
@@ -416,13 +416,13 @@ impl Account {
                     ui.horizontal(|ui| { ui.spinner(); ui.label(&self.status); });
                     if ui.button("Cancel sign-in").clicked() { self.cancel(); }
                 }
-                if !self.busy && ui.add_enabled(!offline, egui::Button::new(style::bold("Sign in with your browser", 16.0).color(BACKGROUND))
-                    .fill(TEXT).min_size(Vec2::new(ui.available_width(), 44.0))).clicked() {
+                if !self.busy && ui.add_enabled(!offline, egui::Button::new(style::bold("Sign in with your browser", 16.0).color(style::colors(ui.ctx()).background))
+                    .fill(style::colors(ui.ctx()).text).min_size(Vec2::new(ui.available_width(), 44.0))).clicked() {
                     self.start(ctx);
                 }
                 ui.add_space(8.0);
                 ui.collapsing("Advanced: use an existing session", |ui| {
-                    ui.label(RichText::new("Only use a session from your own Roblox account. It is validated with Roblox and never written into project files.").size(13.0).color(MUTED));
+                    ui.label(RichText::new("Only use a session from your own Roblox account. It is validated with Roblox and never written into project files.").size(13.0).color(style::colors(ui.ctx()).muted));
                     ui.add_enabled(!self.busy && !offline, egui::TextEdit::singleline(&mut self.cookie_input)
                         .password(true).hint_text(".ROBLOSECURITY session value").desired_width(f32::INFINITY));
                     if ui.add_enabled(!offline && !self.busy && !self.cookie_input.trim().is_empty(), egui::Button::new("Use session")).clicked() {
