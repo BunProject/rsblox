@@ -226,9 +226,11 @@ impl ClientApp {
     }
 
     fn open_profile(&mut self, ctx: &egui::Context, user: u64) {
+        #[cfg(not(target_os = "android"))]
+        self.close_report();
         match self.page {
             Page::Profile | Page::PublicAvatar => {
-                if self.profile.user_id() != Some(user) {
+                if self.profile.user_id() != Some(user) || self.profile.is_drilldown() {
                     let previous = std::mem::replace(&mut self.profile, profile::Profile::new(self.options.offline));
                     self.profile_history.push(previous);
                 }

@@ -268,6 +268,10 @@ pub(crate) fn mutate(session: &RobloxSession, mutation: &Mutation) -> Result<()>
 pub(crate) enum ImageKey { Avatar(u64), Asset(u64), Outfit(u64), Bundle(u64) }
 
 pub(crate) fn thumbnails(keys: &[ImageKey]) -> Result<Vec<(ImageKey, egui::ColorImage)>> {
+    thumbnail_images(keys, 150)
+}
+
+pub(crate) fn thumbnail_images(keys: &[ImageKey], catalog_size: u16) -> Result<Vec<(ImageKey, egui::ColorImage)>> {
     #[derive(serde::Deserialize)]
     #[serde(rename_all = "camelCase")]
     struct Thumbnail { target_id: u64, state: String, image_url: Option<String> }
@@ -287,9 +291,9 @@ pub(crate) fn thumbnails(keys: &[ImageKey]) -> Result<Vec<(ImageKey, egui::Color
                 let ids = pending.iter().map(u64::to_string).collect::<Vec<_>>().join(",");
                 let endpoint = match kind {
                     0 => format!("users/avatar?userIds={ids}&size=720x720"),
-                    1 => format!("assets?assetIds={ids}&size=150x150"),
+                    1 => format!("assets?assetIds={ids}&size={catalog_size}x{catalog_size}"),
                     2 => format!("users/outfits?userOutfitIds={ids}&size=420x420"),
-                    _ => format!("bundles/thumbnails?bundleIds={ids}&size=150x150"),
+                    _ => format!("bundles/thumbnails?bundleIds={ids}&size={catalog_size}x{catalog_size}"),
                 };
                 let page: Thumbnails = public_json(&format!("https://thumbnails.roblox.com/v1/{endpoint}&format=Png&isCircular=false"))?;
                 pending = page.data.iter().filter(|row| row.state == "Pending").map(|row| row.target_id).collect();

@@ -138,14 +138,14 @@ struct FeaturedExperiences { experiences: Vec<UniverseRef> }
 #[serde(rename_all = "camelCase")]
 struct UniverseRef { universe_id: u64 }
 
-#[derive(Clone, Copy, Deserialize, serde::Serialize, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Deserialize, serde::Serialize, PartialEq, Eq, Hash)]
 enum ItemType { Asset, Bundle }
 
 #[derive(Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct ItemRef { asset_id: u64, item_type: ItemType }
 
-#[derive(Deserialize)]
+#[derive(Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct Item {
     id: u64,
@@ -154,7 +154,24 @@ struct Item {
     price: Option<u64>,
     lowest_resale_price: Option<u64>,
     #[serde(default)] is_off_sale: bool,
+    description: Option<String>,
+    creator_name: Option<String>,
+    creator_type: Option<String>,
+    creator_target_id: Option<u64>,
+    favorite_count: Option<u64>,
+    price_status: Option<String>,
+    #[serde(default)] bundled_items: Vec<BundleItem>,
 }
+
+#[derive(Clone, Deserialize)]
+struct BundleItem {
+    id: u64,
+    name: String,
+    #[serde(rename = "type")] kind: BundleItemType,
+}
+
+#[derive(Clone, Copy, Deserialize)]
+enum BundleItemType { Asset, Bundle, #[serde(other)] Other }
 
 impl Item {
     fn image_key(&self) -> crate::avatar_api::ImageKey {
@@ -164,10 +181,22 @@ impl Item {
         }
     }
 
+    fn off_sale(&self) -> bool { self.is_off_sale || self.price_status.as_deref() == Some("OffSale") }
+
+    fn price_label(&self) -> String {
+        if self.off_sale() { return "Off Sale".into(); }
+        match self.price.or(self.lowest_resale_price.filter(|price| *price > 0)) {
+            Some(0) => "Free".into(),
+            Some(price) => format!("R$ {price}"),
+            None if self.price_status.as_deref() == Some("NoResellers") => "No Resellers".into(),
+            None => "Price unavailable".into(),
+        }
+    }
+
     fn compare_worn(a: &Self, b: &Self) -> std::cmp::Ordering {
         let a_price = a.price.or(a.lowest_resale_price).unwrap_or(0);
         let b_price = b.price.or(b.lowest_resale_price).unwrap_or(0);
-        a.is_off_sale.cmp(&b.is_off_sale)
+        a.off_sale().cmp(&b.off_sale())
             .then_with(|| (a_price == 0).cmp(&(b_price == 0)))
             .then_with(|| b_price.cmp(&a_price))
             .then_with(|| a.id.cmp(&b.id))
@@ -285,7 +314,7 @@ struct ProfileEditor {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-enum Tab { About, AboutDetails, EditProfile, EditBio, EditDisplayName, Creations, People(SocialList) }
+enum Tab { About, AboutDetails, EditProfile, EditBio, EditDisplayName, Creations, People(SocialList), Item(ItemType, u64) }
 
 pub(crate) enum Action { Back, Avatar(u64), Experience(u64), Profile(u64), Login, #[cfg(not(target_os = "android"))] Report(u64) }
 
@@ -299,6 +328,7 @@ enum Event {
     NameValidated(u64, u64, u64, Result<()>),
     NameSaved(u64, u64, Result<String>),
     Wearing(u64, Result<Vec<Item>>),
+    Item(u64, Result<Box<Item>>),
     Featured(u64, Result<Vec<catalog::Experience>>),
     ItemImages(u64, Result<Vec<(crate::avatar_api::ImageKey, egui::ColorImage)>>),
     Portrait(Option<egui::ColorImage>),
@@ -326,6 +356,12 @@ pub(crate) struct Profile {
     component_ordering: Vec<Component>,
     sections: Components,
     wearing: Wearing,
+    item: Option<Item>,
+    item_history: Vec<(Item, u64)>,
+    item_revision: u64,
+    item_visit: u64,
+    item_loading: bool,
+    item_error: Option<String>,
     featured: catalog::Feed,
     featured_requested: bool,
     featured_loading: bool,
@@ -371,6 +407,7 @@ impl Profile {
             writing: None, confirm: None, action_notice: None, action_error: None,
             editor: ProfileEditor::default(),
             component_ordering: Vec::new(), sections: Components::default(), wearing: Wearing::default(),
+            item: None, item_history: Vec::new(), item_revision: 0, item_visit: 0, item_loading: false, item_error: None,
             featured: catalog::Feed::new(offline), featured_requested: false, featured_loading: false, featured_error: None,
             item_images: HashMap::new(), item_images_requested: std::collections::HashSet::new(),
             item_images_loading: 0, item_images_error: None,
@@ -404,13 +441,14 @@ impl Profile {
     }
 
     pub fn busy(&self) -> bool {
-        self.editor.loading || self.editor.name_validating || self.editor.name_due.is_some() || self.editor.saving || self.writing.is_some() || self.wearing.loading || self.featured_loading || self.featured.pending_images > 0 || self.item_images_loading > 0 || self.people_loading || self.people_images_loading > 0 || self.loading || self.header_loading || self.body_loading || self.portrait_loading || self.creations_loading || self.creations.pending_images > 0
+        self.item_loading || self.editor.loading || self.editor.name_validating || self.editor.name_due.is_some() || self.editor.saving || self.writing.is_some() || self.wearing.loading || self.featured_loading || self.featured.pending_images > 0 || self.item_images_loading > 0 || self.people_loading || self.people_images_loading > 0 || self.loading || self.header_loading || self.body_loading || self.portrait_loading || self.creations_loading || self.creations.pending_images > 0
     }
 
     pub fn user_id(&self) -> Option<u64> { self.user }
+    pub fn is_drilldown(&self) -> bool { self.tab != Tab::About }
 
     pub fn scroll_id(&self) -> egui::Id {
-        let generation = match self.tab { Tab::People(_) => self.people_generation, Tab::AboutDetails => self.about_visit, _ => 0 };
+        let generation = match self.tab { Tab::People(_) => self.people_generation, Tab::AboutDetails => self.about_visit, Tab::Item(..) => self.item_visit, _ => 0 };
         self.scroll_namespace.with((self.tab, generation))
     }
 
@@ -457,7 +495,12 @@ impl Profile {
         self.header_loading = false;
         self.header_requested = false;
         self.reset_people();
-        if matches!(self.tab, Tab::EditProfile | Tab::EditBio | Tab::EditDisplayName) { self.tab = Tab::About; }
+        self.item_revision += 1;
+        self.item = None;
+        self.item_history.clear();
+        self.item_loading = false;
+        self.item_error = None;
+        if matches!(self.tab, Tab::EditProfile | Tab::EditBio | Tab::EditDisplayName | Tab::Item(..)) { self.tab = Tab::About; }
     }
 
     pub fn open_social(&mut self, list: SocialList) {
@@ -478,6 +521,18 @@ impl Profile {
                 self.editor.name_due = None;
                 self.editor.name_validating = false;
                 self.editor.name_error = None;
+            }
+            Tab::Item(..) => {
+                self.item_revision += 1;
+                self.item_loading = false;
+                self.item_error = None;
+                self.item = None;
+                self.tab = Tab::About;
+                if let Some((item, visit)) = self.item_history.pop() {
+                    self.tab = Tab::Item(item.item_type, item.id);
+                    self.item = Some(item);
+                    self.item_visit = visit;
+                }
             }
             Tab::EditProfile => self.tab = Tab::About,
             Tab::People(_) => self.tab = self.social_return,
@@ -752,6 +807,32 @@ impl Profile {
         if canceled || modal.should_close() { self.confirm = None; }
     }
 
+    fn open_item(&mut self, ctx: &egui::Context, kind: ItemType, id: u64) {
+        if let Some(item) = self.item.take() { self.item_history.push((item, self.item_visit)); }
+        self.item = self.wearing.items.iter().find(|item| item.item_type == kind && item.id == id).cloned();
+        self.item_revision += 1;
+        self.item_loading = false;
+        self.item_error = None;
+        self.tab = Tab::Item(kind, id);
+        if self.item.is_none() { self.load_item(ctx, kind, id); }
+        self.item_visit = self.item_revision;
+    }
+
+    fn load_item(&mut self, ctx: &egui::Context, kind: ItemType, id: u64) {
+        self.item_revision += 1;
+        self.item_loading = !self.offline;
+        self.item_error = None;
+        if self.offline { return; }
+        let (tx, ctx, revision, session) = (self.tx.clone(), ctx.clone(), self.item_revision, self.session.clone());
+        std::thread::spawn(move || {
+            let result = wearing_items(session.as_deref(), &[ItemRef { asset_id: id, item_type: kind }])
+                .and_then(|items| items.into_iter().find(|item| item.item_type == kind && item.id == id)
+                    .map(Box::new).ok_or("This item is unavailable.".into()));
+            let _ = tx.send(Event::Item(revision, result));
+            ctx.request_repaint();
+        });
+    }
+
     fn load_wearing(&mut self, ctx: &egui::Context) {
         if self.offline { return; }
         self.wearing.requested = true;
@@ -785,7 +866,7 @@ impl Profile {
         self.item_images_loading += 1;
         let (tx, ctx, generation) = (self.tx.clone(), ctx.clone(), self.account_generation);
         std::thread::spawn(move || {
-            let _ = tx.send(Event::ItemImages(generation, crate::avatar_api::thumbnails(&keys)));
+            let _ = tx.send(Event::ItemImages(generation, crate::avatar_api::thumbnail_images(&keys, 420)));
             ctx.request_repaint();
         });
     }
@@ -927,6 +1008,14 @@ impl Profile {
                             self.action_notice = Some(action.notice().into());
                         }
                         Err(error) => self.action_error = Some(error),
+                    }
+                }
+                Event::Item(revision, result) => {
+                    if revision != self.item_revision { continue; }
+                    self.item_loading = false;
+                    match result {
+                        Ok(item) => self.item = Some(*item),
+                        Err(error) => self.item_error = Some(error),
                     }
                 }
                 Event::Wearing(generation, result) => {
@@ -1136,6 +1225,77 @@ impl Profile {
         }
     }
 
+    fn show_item(&mut self, ui: &mut egui::Ui, kind: ItemType, id: u64) -> Option<Action> {
+        if self.offline { ui.label("You're offline."); }
+        if self.item_loading { ui.spinner(); }
+        if let Some(error) = &self.item_error {
+            ui.colored_label(ui.visuals().error_fg_color, error);
+            if ui.add_enabled(!self.offline && !self.item_loading, egui::Button::new("Retry item")).clicked() { self.load_item(ui.ctx(), kind, id); }
+        }
+        let Some(item) = &self.item else { return None; };
+        let mut action = None;
+        let mut selected = None;
+        let mut images = vec![item.image_key()];
+        let width = ui.available_width();
+        let wide = width >= 720.0;
+        let preview = width.min(420.0);
+        let layout = match wide { true => egui::Layout::left_to_right(egui::Align::TOP), false => egui::Layout::top_down(egui::Align::LEFT) };
+        ui.with_layout(layout, |ui| {
+            let (rect, _) = ui.allocate_exact_size(Vec2::splat(preview), egui::Sense::hover());
+            let unavailable = self.item_images_requested.contains(&item.image_key()) && self.item_images_loading == 0 && !self.item_images.contains_key(&item.image_key());
+            crate::artwork(ui, rect, self.item_images.get(&item.image_key()), unavailable);
+            ui.add_space(24.0);
+            ui.vertical(|ui| {
+                ui.set_width(match wide { true => (width - preview - 24.0).max(0.0), false => width });
+                ui.label(style::bold(&item.name, 28.0));
+                if let Some(creator) = &item.creator_name {
+                    ui.horizontal_wrapped(|ui| {
+                        ui.label("By");
+                        match (item.creator_type.as_deref(), item.creator_target_id) {
+                            (Some("User"), Some(user)) => if ui.link(creator).clicked() { action = Some(Action::Profile(user)); },
+                            _ => { ui.label(creator); }
+                        }
+                    });
+                }
+                ui.add_space(16.0);
+                ui.label(style::bold(item.price_label(), 22.0));
+                if let Some(count) = item.favorite_count { ui.label(format!("{count} Favorites")); }
+                ui.add_space(24.0);
+                ui.label(style::bold("Description", 18.0));
+                ui.label(match item.description.as_deref() {
+                    Some("") => "No description.", Some(description) => description, None => "Description unavailable.",
+                });
+            });
+        });
+        if item.bundled_items.iter().any(|part| !matches!(part.kind, BundleItemType::Other)) {
+            ui.add_space(24.0);
+            ui.label(style::bold("Included Items", 22.0));
+            for part in &item.bundled_items {
+                let (kind, key) = match part.kind {
+                    BundleItemType::Asset => (ItemType::Asset, crate::avatar_api::ImageKey::Asset(part.id)),
+                    BundleItemType::Bundle => (ItemType::Bundle, crate::avatar_api::ImageKey::Bundle(part.id)),
+                    BundleItemType::Other => continue,
+                };
+                images.push(key);
+                ui.horizontal(|ui| {
+                    let (rect, _) = ui.allocate_exact_size(Vec2::splat(72.0), egui::Sense::hover());
+                    let unavailable = self.item_images_requested.contains(&key) && self.item_images_loading == 0 && !self.item_images.contains_key(&key);
+                    crate::artwork(ui, rect, self.item_images.get(&key), unavailable);
+                    if ui.add(egui::Button::new(&part.name).wrap()).clicked() { selected = Some((kind, part.id)); }
+                });
+            }
+        }
+        if let Some(error) = &self.item_images_error { ui.colored_label(ui.visuals().error_fg_color, error); }
+        let missing = images.iter().any(|key| self.item_images_requested.contains(key) && !self.item_images.contains_key(key));
+        if missing && self.item_images_loading == 0 && ui.add_enabled(!self.offline, egui::Button::new("Retry images")).clicked() {
+            for key in &images { if !self.item_images.contains_key(key) { self.item_images_requested.remove(key); } }
+            self.item_images_error = None;
+        }
+        self.request_item_images(ui.ctx(), images);
+        if let Some((kind, id)) = selected { self.open_item(ui.ctx(), kind, id); }
+        action
+    }
+
     fn show_wearing(&mut self, ui: &mut egui::Ui) {
         if !self.wearing.requested { self.load_wearing(ui.ctx()); }
         ui.label(style::bold("Currently Wearing", 22.0));
@@ -1145,10 +1305,11 @@ impl Profile {
             if ui.add_enabled(!self.offline, egui::Button::new("Retry items")).clicked() { self.load_wearing(ui.ctx()); }
         }
         let images = self.wearing.items.iter().map(Item::image_key).collect();
+        let mut selected = None;
         egui::ScrollArea::horizontal().id_salt(self.scroll_namespace.with("wearing")).show(ui, |ui| {
             ui.horizontal(|ui| {
                 for item in &self.wearing.items {
-                    let (rect, response) = ui.allocate_exact_size(Vec2::new(150.0, 234.0), egui::Sense::hover());
+                    let (rect, response) = ui.allocate_exact_size(Vec2::new(150.0, 234.0), egui::Sense::click());
                     let cover = egui::Rect::from_min_size(rect.min, Vec2::splat(150.0));
                     let unavailable = self.item_images_requested.contains(&item.image_key()) && self.item_images_loading == 0 && !self.item_images.contains_key(&item.image_key());
                     crate::artwork(ui, cover, self.item_images.get(&item.image_key()), unavailable);
@@ -1158,22 +1319,21 @@ impl Profile {
                     name.wrap.break_anywhere = false;
                     let galley = painter.layout_job(name);
                     painter.galley(cover.left_bottom() + Vec2::new(0.0, 8.0), galley, style::colors(ui.ctx()).text);
-                    let price = match (item.is_off_sale, item.price.or(item.lowest_resale_price)) {
-                        (true, _) => "Off Sale".into(),
-                        (false, Some(0)) => "Free".into(),
-                        (false, Some(price)) => format!("R$ {price}"),
-                        _ => String::new(),
-                    };
-                    if !price.is_empty() {
-                        painter.text(rect.left_bottom() - Vec2::new(0.0, 8.0), egui::Align2::LEFT_BOTTOM, price, egui::FontId::proportional(16.0), style::colors(ui.ctx()).muted);
+                    let price = item.price_label();
+                    painter.text(rect.left_bottom() - Vec2::new(0.0, 8.0), egui::Align2::LEFT_BOTTOM, price, egui::FontId::proportional(16.0), style::colors(ui.ctx()).muted);
+                    response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, &item.name));
+                    if response.hovered() || response.has_focus() {
+                        painter.rect_stroke(rect, 8.0, ui.visuals().selection.stroke, egui::StrokeKind::Inside);
                     }
-                    response.on_hover_text(match unavailable {
+                    if response.clicked() { selected = Some((item.item_type, item.id)); }
+                    response.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(match unavailable {
                         true => format!("{}\nImage unavailable", item.name), false => item.name.clone(),
                     });
                 }
             });
         });
         self.request_item_images(ui.ctx(), images);
+        if let Some((kind, id)) = selected { self.open_item(ui.ctx(), kind, id); }
         if let Some(error) = &self.item_images_error { ui.colored_label(ui.visuals().error_fg_color, error); }
         if self.item_images_loading > 0 { ui.spinner(); }
         let missing_image = self.item_images_requested.iter().any(|key| !self.item_images.contains_key(key));
@@ -1254,9 +1414,10 @@ impl Profile {
         let mut action = None;
         ui.horizontal(|ui| {
             if ui.add_enabled(!self.editor.saving, egui::Button::new("‹ Back")).clicked() { action = Some(Action::Back); }
-            if ui.add_enabled(!self.offline && !self.loading && !self.editor.loading && !self.editor.saving && !matches!(self.tab, Tab::EditBio | Tab::EditDisplayName) && self.writing.is_none(), egui::Button::new("Refresh")).clicked() {
+            if ui.add_enabled(!self.offline && !self.loading && !self.item_loading && !self.editor.loading && !self.editor.saving && !matches!(self.tab, Tab::EditBio | Tab::EditDisplayName) && self.writing.is_none(), egui::Button::new("Refresh")).clicked() {
                 match self.tab {
                     Tab::EditProfile => self.load_bio(ui.ctx()),
+                    Tab::Item(kind, id) => self.load_item(ui.ctx(), kind, id),
                     Tab::People(_) => self.reset_people(),
                     Tab::AboutDetails => self.load_header(ui.ctx()),
                     _ => if let Some(user) = self.user { self.open(ui.ctx(), user); },
@@ -1264,6 +1425,7 @@ impl Profile {
             }
         });
         ui.add_space(20.0);
+        if let Tab::Item(kind, id) = self.tab { return self.show_item(ui, kind, id).or(action); }
         if self.loading || self.header_loading || self.body_loading { ui.spinner(); }
         if self.offline { ui.label("You're offline."); }
         for error in &self.errors { ui.colored_label(ui.visuals().error_fg_color, error); }
@@ -2310,10 +2472,171 @@ mod tests {
         assert!(profile.action_notice.is_none());
     }
 
+    fn catalog_fixture() -> Vec<Item> {
+        let response: serde_json::Value = serde_json::from_str(include_str!("../tests/fixtures/profile-catalog-items.json")).unwrap();
+        serde_json::from_value(response["data"].clone()).unwrap()
+    }
+
+    #[test]
+    fn item_controls_restore_bundle_and_main_scroll_at_both_layouts_and_themes() {
+        for width in [480.0, 700.0, 1440.0] {
+            for dark in [true, false] {
+                let ctx = egui::Context::default();
+                crate::style::install(&ctx);
+                ctx.set_visuals(match dark { true => egui::Visuals::dark(), false => egui::Visuals::light() });
+                let mut profile = Profile::new(true);
+                profile.user = Some(1);
+                profile.identity = Some(identity());
+                profile.component_ordering = vec![Component::CurrentlyWearing];
+                profile.sections.currently_wearing = Some(CurrentlyWearing { assets: vec![ItemRef { asset_id: 192, item_type: ItemType::Bundle }] });
+                profile.wearing.requested = true;
+                profile.wearing.items = catalog_fixture();
+                let main_scroll = profile.scroll_id();
+                click_profile(&mut profile, &ctx, width, "Korblox Deathspeaker");
+                assert_eq!(profile.tab, Tab::Item(ItemType::Bundle, 192));
+                let bundle_scroll = profile.scroll_id();
+                assert_ne!(main_scroll, bundle_scroll);
+                let (_, output) = profile_frame(&mut profile, &ctx, width, Vec::new());
+                for shape in &output.shapes {
+                    if let egui::Shape::Text(text) = &shape.shape {
+                        assert!(text.pos.x + text.galley.size().x <= width + 1.0, "Item text overflows {width}: {}", text.galley.text());
+                    }
+                }
+                let text = output.shapes.iter().filter_map(|shape| match &shape.shape { egui::Shape::Text(text) => Some(text.galley.text()), _ => None }).collect::<Vec<_>>();
+                assert!(text.contains(&"Included Items") && text.contains(&"R$ 17000"));
+                assert!(!text.contains(&"UserOutfit") && !text.contains(&"Buy"));
+                assert!(matches!(click_profile(&mut profile, &ctx, width, "Roblox"), Some(Action::Profile(1))));
+                click_profile(&mut profile, &ctx, width, "Korblox Deathspeaker Left Arm");
+                assert_eq!(profile.tab, Tab::Item(ItemType::Asset, 139607570));
+                let revision = profile.item_revision;
+                assert!(profile.close_drilldown());
+                assert_eq!(profile.scroll_id(), bundle_scroll);
+                assert_eq!(profile.item.as_ref().unwrap().id, 192);
+                profile.tx.send(Event::Item(revision, Err("Old child error".into()))).unwrap();
+                profile.poll(&ctx);
+                assert!(profile.item_error.is_none());
+                assert!(profile.close_drilldown());
+                assert_eq!(profile.tab, Tab::About);
+                assert_eq!(profile.scroll_id(), main_scroll);
+                click_profile(&mut profile, &ctx, width, "Roblox Baseball Cap");
+                let (_, output) = profile_frame(&mut profile, &ctx, width, Vec::new());
+                assert!(output.shapes.iter().any(|shape| matches!(&shape.shape, egui::Shape::Text(text) if text.galley.text() == "Powering Imagination!")));
+            }
+        }
+    }
+
+    #[test]
+    fn worn_item_cards_support_keyboard_focus_and_enter() {
+        let ctx = egui::Context::default();
+        crate::style::install(&ctx);
+        let mut profile = Profile::new(true);
+        profile.user = Some(1);
+        profile.component_ordering = vec![Component::CurrentlyWearing];
+        profile.sections.currently_wearing = Some(CurrentlyWearing { assets: vec![ItemRef { asset_id: 192, item_type: ItemType::Bundle }] });
+        profile.wearing.requested = true;
+        profile.wearing.items = catalog_fixture();
+        profile_frame(&mut profile, &ctx, 700.0, Vec::new());
+        for key in [egui::Key::Tab, egui::Key::Tab, egui::Key::Enter] {
+            profile_frame(&mut profile, &ctx, 700.0, vec![egui::Event::Key {
+                key, physical_key: None, pressed: true, repeat: false, modifiers: Default::default(),
+            }, egui::Event::Key { key, physical_key: None, pressed: false, repeat: false, modifiers: Default::default() }]);
+        }
+        assert_eq!(profile.tab, Tab::Item(ItemType::Bundle, 192));
+    }
+
+    #[test]
+    fn item_creator_self_navigation_preserves_the_item_and_parent_profile() {
+        let ctx = egui::Context::default();
+        let mut app = crate::ClientApp::new(&ctx, crate::LaunchOptions { offline: true, ..Default::default() });
+        app.open_profile(&ctx, 1);
+        app.profile.identity = Some(identity());
+        app.profile.wearing.items = catalog_fixture();
+        app.profile.open_item(&ctx, ItemType::Asset, 607702162);
+        let scroll = app.profile.scroll_id();
+        crate::tests::click_text(&mut app, &ctx, "Roblox");
+        assert_eq!(app.profile.user_id(), Some(1));
+        assert_eq!(app.profile.tab, Tab::About);
+        assert_eq!(app.profile_history.len(), 1);
+        app.back_profile();
+        assert_eq!(app.profile.scroll_id(), scroll);
+        assert_eq!(app.profile.item.as_ref().unwrap().id, 607702162);
+        app.back_profile();
+        assert_eq!(app.profile.tab, Tab::About);
+        assert!(app.profile_history.is_empty());
+    }
+
+    #[test]
+    fn opening_loaded_worn_items_reuses_metadata_without_duplicate_requests() {
+        let ctx = egui::Context::default();
+        let mut profile = Profile::new(false);
+        profile.header_requested = true;
+        profile.wearing.items = catalog_fixture();
+        profile.open_item(&ctx, ItemType::Bundle, 192);
+        assert!(!profile.item_loading);
+        let revision = profile.item_revision;
+        profile.open_item(&ctx, ItemType::Asset, 607702162);
+        assert!(!profile.item_loading);
+        profile.tx.send(Event::Item(revision, Err("Old metadata error".into()))).unwrap();
+        profile.poll(&ctx);
+        assert_eq!(profile.item.as_ref().unwrap().id, 607702162);
+        assert!(profile.item_error.is_none());
+        assert_eq!(profile.item_history.len(), 1);
+    }
+
+    #[test]
+    fn item_refresh_failure_retains_loaded_details_without_replacing_the_main_profile() {
+        let ctx = egui::Context::default();
+        let mut profile = Profile::new(true);
+        profile.wearing.items = catalog_fixture();
+        profile.open_item(&ctx, ItemType::Asset, 607702162);
+        let scroll = profile.scroll_id();
+        profile.item_loading = true;
+        profile.tx.send(Event::Item(profile.item_revision, Err("Roblox returned HTTP 429.".into()))).unwrap();
+        profile.poll(&ctx);
+        assert!(!profile.item_loading);
+        assert_eq!(profile.scroll_id(), scroll);
+        assert_eq!(profile.item.as_ref().unwrap().description.as_deref(), Some("Powering Imagination!"));
+        assert_eq!(profile.item_error.as_deref(), Some("Roblox returned HTTP 429."));
+        assert!(profile.item_history.is_empty());
+    }
+
+    #[test]
+    fn item_account_changes_discard_metadata_history_and_late_responses() {
+        let ctx = egui::Context::default();
+        let mut profile = Profile::new(true);
+        profile.wearing.items = catalog_fixture();
+        profile.open_item(&ctx, ItemType::Bundle, 192);
+        profile.open_item(&ctx, ItemType::Asset, 607702162);
+        let revision = profile.item_revision;
+        let stale = profile.item.take().unwrap();
+        profile.sync_session(Some(test_session()));
+        profile.tx.send(Event::Item(revision, Ok(Box::new(stale)))).unwrap();
+        profile.poll(&ctx);
+        assert_eq!(profile.tab, Tab::About);
+        assert!(profile.item.is_none() && profile.item_history.is_empty() && !profile.item_loading && profile.item_error.is_none());
+    }
+
+    #[test]
+    fn item_prices_never_infer_free_from_missing_price_or_zero_resale() {
+        let mut item = catalog_fixture().pop().unwrap();
+        assert_eq!(item.price_label(), "Free");
+        item.price = None;
+        item.price_status = None;
+        assert_eq!(item.price_label(), "Price unavailable");
+        item.price_status = Some("OffSale".into());
+        assert_eq!(item.price_label(), "Off Sale");
+        item.price_status = Some("NoResellers".into());
+        assert_eq!(item.price_label(), "No Resellers");
+        item.lowest_resale_price = Some(250);
+        assert_eq!(item.price_label(), "R$ 250");
+    }
+
     #[test]
     fn wearing_sort_matches_original_sale_price_and_numeric_id_rules() {
         let item = |id, is_off_sale, price, lowest_resale_price| Item {
             id, item_type: ItemType::Asset, name: "Item".into(), is_off_sale, price, lowest_resale_price,
+            description: None, creator_name: None, creator_type: None, creator_target_id: None,
+            favorite_count: None, price_status: None, bundled_items: Vec::new(),
         };
         let mut items = [item(7, false, Some(0), None), item(4, true, Some(1000), None),
             item(6, false, Some(100), None), item(1, false, Some(0), Some(999)),
@@ -2322,6 +2645,48 @@ mod tests {
         assert_eq!(items.iter().map(|item| item.id).collect::<Vec<_>>(), [3, 6, 2, 1, 5, 7, 4]);
         let bundle = Item { item_type: ItemType::Bundle, ..item(1, false, Some(0), None) };
         assert_ne!(bundle.image_key(), items[3].image_key());
+    }
+
+    fn live_catalog_item(kind: ItemType, id: u64) {
+        let ctx = egui::Context::default();
+        let mut profile = Profile::new(false);
+        profile.header_requested = true;
+        profile.open_item(&ctx, kind, id);
+        let started = std::time::Instant::now();
+        while profile.item_loading && started.elapsed() < std::time::Duration::from_secs(40) {
+            std::thread::sleep(std::time::Duration::from_millis(20));
+            profile.poll(&ctx);
+        }
+        assert!(!profile.item_loading, "Catalog item request timed out");
+        assert!(profile.item_error.is_none(), "{kind:?}/{id}: {:?}", profile.item_error);
+        let item = profile.item.as_ref().unwrap();
+        assert_eq!((item.item_type, item.id), (kind, id));
+        assert!(item.description.as_ref().is_some_and(|description| !description.is_empty()));
+        assert_eq!(item.creator_type.as_deref(), Some("User"));
+        assert_eq!(item.creator_target_id, Some(1));
+        assert!(item.favorite_count.is_some());
+        let image_key = item.image_key();
+        profile.request_item_images(&ctx, vec![image_key]);
+        let started = std::time::Instant::now();
+        while profile.item_images_loading > 0 && started.elapsed() < std::time::Duration::from_secs(65) {
+            std::thread::sleep(std::time::Duration::from_millis(20));
+            profile.poll(&ctx);
+        }
+        assert_eq!(profile.item_images_loading, 0);
+        assert!(profile.item_images_error.is_none(), "{:?}", profile.item_images_error);
+        assert_eq!(profile.item_images.get(&image_key).unwrap().size(), [420, 420]);
+    }
+
+    #[test]
+    #[ignore = "requires live public Roblox catalog and thumbnail services"]
+    fn live_catalog_asset_drilldown_reads_metadata_and_detail_image() {
+        live_catalog_item(ItemType::Asset, 607702162);
+    }
+
+    #[test]
+    #[ignore = "requires live public Roblox catalog and thumbnail services"]
+    fn live_catalog_bundle_drilldown_reads_metadata_and_detail_image() {
+        live_catalog_item(ItemType::Bundle, 192);
     }
 
     #[test]
