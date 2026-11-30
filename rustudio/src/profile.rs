@@ -411,7 +411,7 @@ enum Event {
     Featured(u64, Result<Vec<catalog::Experience>>),
     ItemImages(u64, Result<Vec<(crate::avatar_api::ImageKey, egui::ColorImage)>>),
     Portrait(Option<egui::ColorImage>),
-    Creations(String, Result<CreationPage>),
+    Creations(u64, bool, String, Result<CreationPage>),
     People(u64, Result<PeoplePage>),
     PeopleImages(u64, Vec<(u64, egui::ColorImage)>),
 }
@@ -460,6 +460,7 @@ pub(crate) struct Profile {
     about_visit: u64,
     errors: Vec<String>,
     creations: catalog::Feed,
+    creations_generation: u64,
     creations_requested: bool,
     creations_loading: bool,
     creations_error: Option<String>,
@@ -499,7 +500,7 @@ impl Profile {
             item_images: HashMap::new(), item_images_requested: std::collections::HashSet::new(),
             item_images_loading: 0, item_images_error: None,
             loading: false, portrait_loading: false, tab: Tab::About, about_visit: 0, errors: Vec::new(),
-            creations: catalog::Feed::new(offline), creations_requested: false,
+            creations: catalog::Feed::new(offline), creations_generation: 0, creations_requested: false,
             creations_loading: false, creations_error: None, cursor: None,
             viewer_names: None, request_names: None,
             session: None, social_return: Tab::About, people_generation: 0, people: Vec::new(),
@@ -1160,9 +1161,14 @@ impl Profile {
         });
     }
 
-    fn load_creations(&mut self, ctx: &egui::Context) {
+    fn load_creations(&mut self, ctx: &egui::Context, refresh: bool) {
         let Some(user) = self.user else { return; };
-        if self.offline || self.creations_loading { return; }
+        if self.creations_loading { return; }
+        if refresh {
+            self.creations_generation += 1;
+            self.cursor = None;
+        }
+        if self.offline { return; }
         self.creations_loading = true;
         self.creations_requested = true;
         self.creations_error = None;
@@ -1170,10 +1176,10 @@ impl Profile {
         url.query_pairs_mut().append_pair("accessFilter", "Public").append_pair("sortOrder", "Desc").append_pair("limit", "10");
         if let Some(cursor) = &self.cursor { url.query_pairs_mut().append_pair("cursor", cursor); }
         let creator = self.header.as_ref().map(|header| header.names.username.clone())
-            .or_else(|| self.identity.as_ref().map(|identity| identity.name.clone())).unwrap();
-        let (tx, ctx) = (self.tx.clone(), ctx.clone());
+            .or_else(|| self.identity.as_ref().map(|identity| identity.name.clone())).unwrap_or_default();
+        let (tx, ctx, generation, append) = (self.tx.clone(), ctx.clone(), self.creations_generation, self.cursor.is_some());
         std::thread::spawn(move || {
-            let _ = tx.send(Event::Creations(creator, public_json(url.as_str())));
+            let _ = tx.send(Event::Creations(generation, append, creator, public_json(url.as_str())));
             ctx.request_repaint();
         });
     }
@@ -1413,10 +1419,12 @@ impl Profile {
                     self.portrait_loading = false;
                     self.portrait = image.map(|image| ctx.load_texture("profile-portrait", image, Default::default()));
                 }
-                Event::Creations(creator, result) => {
+                Event::Creations(generation, append, creator, result) => {
+                    if generation != self.creations_generation { continue; }
                     self.creations_loading = false;
                     match result {
                         Ok(page) => {
+                            if !append { self.creations = catalog::Feed::new(self.offline); }
                             self.cursor = page.next_page_cursor.filter(|cursor| !cursor.is_empty());
                             for game in page.data {
                                 let Some(place) = game.root_place else { continue; };
@@ -1767,12 +1775,12 @@ impl Profile {
     fn show_creations(&mut self, ui: &mut egui::Ui) -> Option<Action> {
         let mut action = None;
         ui.label(style::bold("Creations", 22.0));
-        if !self.creations_requested { self.load_creations(ui.ctx()); }
+        if !self.creations_requested { self.load_creations(ui.ctx(), false); }
         if let Some(error) = &self.creations_error {
             ui.colored_label(ui.visuals().error_fg_color, error);
-            if ui.button("Retry").clicked() { self.load_creations(ui.ctx()); }
+            if ui.button("Retry").clicked() { self.load_creations(ui.ctx(), false); }
         }
-        if self.creations.games.is_empty() && !self.creations_loading && self.creations_error.is_none() {
+        if self.creations_requested && self.creations.games.is_empty() && !self.creations_loading && self.creations_error.is_none() {
             ui.label("No public experiences.");
         }
         let columns = ((ui.available_width() + 16.0) / 196.0).floor().max(1.0) as usize;
@@ -1789,7 +1797,7 @@ impl Profile {
         });
         if self.creations_loading { ui.spinner(); }
         if self.cursor.is_some() && ui.add_enabled(!self.creations_loading, egui::Button::new("Load more")).clicked() {
-            self.load_creations(ui.ctx());
+            self.load_creations(ui.ctx(), false);
         }
         self.creations.fetch_images(ui.ctx());
         action
@@ -1799,12 +1807,13 @@ impl Profile {
         let mut action = None;
         ui.horizontal(|ui| {
             if ui.add_enabled(!self.editor.saving, egui::Button::new("‹ Back")).clicked() { action = Some(Action::Back); }
-            if ui.add_enabled(!self.offline && !self.loading && !self.item_loading && !self.item_favorites.values().any(|favorite| favorite.writing) && !self.editor.loading && !self.editor.saving && !matches!(self.tab, Tab::EditBio | Tab::EditDisplayName) && self.writing.is_none(), egui::Button::new("Refresh")).clicked() {
+            if ui.add_enabled(!self.offline && !self.loading && !self.creations_loading && !self.item_loading && !self.item_favorites.values().any(|favorite| favorite.writing) && !self.editor.loading && !self.editor.saving && !matches!(self.tab, Tab::EditBio | Tab::EditDisplayName) && self.writing.is_none(), egui::Button::new("Refresh")).clicked() {
                 match self.tab {
                     Tab::EditProfile => self.load_bio(ui.ctx()),
                     Tab::Item(kind, id) => self.load_item(ui.ctx(), kind, id),
                     Tab::People(_) => self.reset_people(),
                     Tab::AboutDetails => self.load_header(ui.ctx()),
+                    Tab::Creations => self.load_creations(ui.ctx(), true),
                     _ => if let Some(user) = self.user { self.open(ui.ctx(), user); },
                 }
             }
@@ -1955,6 +1964,107 @@ mod tests {
         let session = RobloxSession::validate_at("profile-test-session", &address).unwrap();
         server.join().unwrap();
         session
+    }
+
+    #[test]
+    fn creations_refresh_retains_navigation_and_successes_and_rejects_old_pages() {
+        let session = test_session();
+        for theme in [egui::Theme::Dark, egui::Theme::Light] {
+            for width in [480.0, 700.0, 1440.0] {
+                let ctx = egui::Context::default();
+                crate::style::install(&ctx);
+                ctx.set_theme(theme);
+                let mut profile = Profile::new(true);
+                profile.open(&ctx, 1);
+                profile.sync_session(Some(session.clone()));
+                profile.header_requested = true;
+                profile.header = Some(header(Some(true)));
+                let main_scroll = profile.scroll_id();
+                profile.tab = Tab::Creations;
+                let scroll = profile.scroll_id();
+                let (_, output) = profile_frame(&mut profile, &ctx, width, Vec::new());
+                assert!(!output.shapes.iter().any(|shape| matches!(&shape.shape, egui::Shape::Text(text) if text.galley.text() == "No public experiences.")));
+                let page = |id, cursor| CreationPage {
+                    data: vec![Creation { id, name: format!("Experience {id}"), description: String::new(), root_place: Some(Place { id: id + 100 }) }],
+                    next_page_cursor: cursor,
+                };
+                profile.creations_requested = true;
+                profile.tx.send(Event::Creations(0, false, "Roblox".into(), Ok(page(42, Some("next".into()))))).unwrap();
+                profile.poll(&ctx);
+                let account_generation = profile.account_generation;
+                profile.load_creations(&ctx, true);
+                let generation = profile.creations_generation;
+                assert_eq!(generation, 1);
+                assert_eq!(profile.tab, Tab::Creations);
+                assert_eq!(profile.scroll_id(), scroll);
+                assert_eq!(profile.account_generation, account_generation);
+                assert!(Arc::ptr_eq(profile.session.as_ref().unwrap(), &session));
+                assert!(profile.cursor.is_none());
+                assert_eq!(profile.creations.games[0].universe_id, 42);
+                profile.tx.send(Event::Creations(0, true, "Old".into(), Ok(page(99, Some("old".into()))))).unwrap();
+                profile.tx.send(Event::Creations(0, false, "Old".into(), Err("Old error".into()))).unwrap();
+                profile.poll(&ctx);
+                assert!(profile.cursor.is_none() && profile.creations_error.is_none());
+                assert_eq!(profile.creations.games.len(), 1);
+                profile.tx.send(Event::Creations(generation, false, "Roblox".into(), Err("Refresh failed".into()))).unwrap();
+                profile.poll(&ctx);
+                assert_eq!(profile.creations.games[0].universe_id, 42);
+                assert_eq!(profile.creations_error.as_deref(), Some("Refresh failed"));
+                profile.load_creations(&ctx, false);
+                assert_eq!(profile.creations_generation, generation);
+                profile.tx.send(Event::Creations(generation, false, "Roblox".into(), Ok(page(43, Some("next".into()))))).unwrap();
+                profile.poll(&ctx);
+                assert_eq!(profile.creations.games.len(), 1);
+                assert_eq!(profile.creations.games[0].universe_id, 43);
+                profile.tx.send(Event::Creations(generation, true, "Roblox".into(), Ok(page(43, Some("last".into()))))).unwrap();
+                profile.tx.send(Event::Creations(generation, true, "Roblox".into(), Ok(page(44, None)))).unwrap();
+                profile.poll(&ctx);
+                assert_eq!(profile.creations.games.iter().map(|game| game.universe_id).collect::<Vec<_>>(), [43, 44]);
+                profile.creations_loading = true;
+                profile.offline = false;
+                click_profile(&mut profile, &ctx, width, "Refresh");
+                assert_eq!(profile.creations_generation, generation);
+                assert!(profile.creations_loading && profile.cursor.is_none());
+                profile.offline = true;
+                profile.creations_loading = false;
+                assert!(profile.close_drilldown());
+                assert_eq!(profile.scroll_id(), main_scroll);
+            }
+        }
+    }
+
+    #[test]
+    #[ignore = "uses live public Roblox creations APIs"]
+    fn live_creations_refresh_keeps_the_profile_and_handles_missing_name_metadata() {
+        let ctx = egui::Context::default();
+        crate::style::install(&ctx);
+        let mut profile = Profile::new(false);
+        profile.user = Some(1);
+        profile.header_requested = true;
+        profile.tab = Tab::Creations;
+        profile.load_creations(&ctx, false);
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
+        while profile.creations_loading && std::time::Instant::now() < deadline {
+            profile.poll(&ctx);
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        assert!(!profile.creations_loading, "Creations request timed out");
+        assert!(profile.creations_error.is_none(), "{:?}", profile.creations_error);
+        assert!(profile.identity.is_none() && profile.header.is_none());
+        let scroll = profile.scroll_id();
+        let count = profile.creations.games.len();
+        click_profile(&mut profile, &ctx, 700.0, "Refresh");
+        assert_eq!(profile.tab, Tab::Creations);
+        assert_eq!(profile.creations_generation, 1);
+        assert_eq!(profile.scroll_id(), scroll);
+        assert_eq!(profile.creations.games.len(), count);
+        assert!(profile.creations_loading);
+        while profile.creations_loading && std::time::Instant::now() < deadline {
+            profile.poll(&ctx);
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        assert!(!profile.creations_loading, "Refresh timed out");
+        assert!(profile.creations_error.is_none(), "{:?}", profile.creations_error);
     }
 
     #[test]
@@ -2665,7 +2775,7 @@ mod tests {
         profile.sections.experiences = Some(FeaturedExperiences { experiences: Vec::new() });
         click_profile(&mut profile, &ctx, 700.0, "View All");
         assert_eq!(profile.tab, Tab::Creations);
-        profile.tx.send(Event::Creations("Roblox".into(), Ok(CreationPage {
+        profile.tx.send(Event::Creations(profile.creations_generation, false, "Roblox".into(), Ok(CreationPage {
             data: vec![Creation { id: 42, name: "Public experience".into(), description: String::new(), root_place: Some(Place { id: 99 }) }],
             next_page_cursor: None,
         }))).unwrap();

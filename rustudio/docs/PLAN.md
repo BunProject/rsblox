@@ -50,6 +50,7 @@ Windows／Android 建置 [46232589302](https://github.com/BunProject/rsblox/acti
 - [x] 依實際 `componentOrdering` 顯示已支援的 header／About／CurrentlyWearing／Experiences；缺席元件不產生標題、空資料訊息或空白區塊。
 - [x] 以原版 catalog items/details 讀取 Asset／Bundle 商品資料，套用原版售價／下架／ID 排序與真實縮圖；匿名 POST 使用實測必要的一次 CSRF 換票，保留驗證挑戰與 HTTPS 邊界。
 - [x] 精選 Experiences 保留服務 universe 順序，連至站內遊戲詳情；View All 進入既有公開作品分頁，返回主內容時保留人物、分頁與捲動身分。
+- [x] Creations 的 Refresh 留在目前人物／作品分頁並保留捲動身分；只在第一頁成功後替換舊作品，失敗保留成功內容，generation 拒絕舊分頁，載入中禁止重複刷新；尚未請求時不宣稱沒有公開作品，缺少 Header／Users 名稱也不使作品 loader panic。
 - [x] 目前穿戴商品連至站內 Asset／Bundle 詳情，顯示實際描述、創作者、售價狀態和收藏數；已載入資料重用，重新整理失敗不清空成功內容。
 - [x] Bundle 內含商品可逐層進入；創作者 Profile、同人物連結與 Back／Escape 保留原商品／父 Bundle／主 Profile 的導覽及捲動身分，帳號切換清除舊資料。
 - [x] Asset／Bundle 收藏狀態使用目前帳號的原版 catalog GET，Favorite POST `{}`／Unfavorite bodyless DELETE 共用既有 HTTPS／CSRF／challenge 邊界；未知／載入中不寫入，訪客導向登入，失敗保留狀態，只有 accepted write 調整已知收藏數，巢狀歷史與帳號隔離有控制項／HTTP transport 回歸。
@@ -88,6 +89,8 @@ Report 增量當時的 `dist/` 對應原始碼版40a7a73，包含先前的 biogr
 Username 入口版70b4e0a 的 CI46359750581 已成功；22張PNG尺寸／解碼／雜湊／退出碼、六字型、授權檔與無獨立字型、兩個安裝包均核對，`dist/`及checksum已更新至70b4e0a。八張檢查圖為一張成功穿戴主頁、五張catalog429主頁、兩張登入入口；`profileUsernameEntryBuildVerification`不代表Username或private browser操作、實際價格／寫入／Cookie輪替成功。後續名稱歷史同步修正尚不在這兩包內。
 
 名稱歷史回歸先重現父Profile仍顯示舊名，再驗證同一session的名稱快照同步、不重設導覽／計數、舊Header防倒退與明確刷新採用新服務值。原版／備用字型各103項通過、14項有意略過，三平台lint、Linux build、19項來源解析通過；沒有追加WebView操作／裝置測試，整體目標仍未完成。
+
+Creations 刷新修正的原版／備用字型各107項通過、15項有意略過；另行執行的真實公開作品 loader／egui Refresh contract 通過。三平台lint、Linux build、19項來源解析通過。原生Linux訪客實際 View All →1440px刷新→700px刷新→滑鼠滾輪→Escape回主內容已檢查六張圖，正常退出0；不代表登入後、Windows輸入或整體Profile完成。私人暱稱版940bcf9的CI46365421442與名稱歷史版a0b8f3a的CI46361775806已成功，但尚未獨立稽核其產物；已稽核的dist仍是70b4e0a。
 
 ### 接續補全
 
