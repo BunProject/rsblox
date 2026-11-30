@@ -64,6 +64,7 @@ fn trusted_url(url: &str) -> bool {
 
 pub(crate) struct RobloxSession {
     pub profile: Profile,
+    display_name: Mutex<Option<String>>,
     cookie: Mutex<Zeroizing<String>>,
     csrf: Mutex<Option<String>>,
     agent: ureq::Agent,
@@ -85,6 +86,7 @@ impl RobloxSession {
     pub(crate) fn validate_at(raw: &str, url: &str) -> Result<Arc<Self>> {
         let session = Self {
             profile: Profile { id: 0, name: String::new(), display_name: String::new() },
+            display_name: Mutex::new(None),
             cookie: Mutex::new(normalize_cookie(raw)?),
             csrf: Mutex::new(None),
             agent: agent(),
@@ -97,6 +99,18 @@ impl RobloxSession {
             return Err("Roblox returned an invalid account ID.".into());
         }
         Ok(Arc::new(session))
+    }
+
+    pub fn display(&self) -> String {
+        Profile { display_name: self.display_name(), ..self.profile.clone() }.display()
+    }
+
+    pub fn display_name(&self) -> String {
+        self.display_name.lock().unwrap().clone().unwrap_or_else(|| self.profile.display_name.clone())
+    }
+
+    pub fn set_display_name(&self, name: &str) {
+        *self.display_name.lock().unwrap() = Some(name.to_owned());
     }
 
     pub fn remember(&self) -> Result<()> {
@@ -346,7 +360,7 @@ impl Account {
                     self.busy = false;
                     self.code = None;
                     self.error = None;
-                    self.status = format!("Signed in as {}", session.profile.display());
+                    self.status = format!("Signed in as {}", session.display());
                     self.open = false;
                     if remember {
                         let (tx, ctx) = (self.tx.clone(), ctx.clone());
@@ -390,7 +404,7 @@ impl Account {
             ui.set_width((ctx.content_rect().width() - 64.0).clamp(240.0, 460.0));
             if let Some(session) = &self.session {
                 ui.label(style::bold("Your account", 26.0));
-                ui.label(style::bold(session.profile.display(), 19.0));
+                ui.label(style::bold(session.display(), 19.0));
                 ui.label(RichText::new(format!("Roblox ID: {}", session.profile.id)).color(style::colors(ui.ctx()).muted));
                 if ui.button("Open Roblox profile ↗").clicked() {
                     ctx.open_url(egui::OpenUrl::new_tab(format!("https://www.roblox.com/users/{}/profile", session.profile.id)));

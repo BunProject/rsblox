@@ -1,4 +1,5 @@
 use std::sync::{Arc, mpsc};
+use std::time::{Duration, Instant};
 
 use egui::{RichText, Vec2};
 use serde::Deserialize;
@@ -275,10 +276,16 @@ struct ProfileEditor {
     loading: bool,
     saving: bool,
     error: Option<String>,
+    name_draft: String,
+    name_revision: u64,
+    name_due: Option<Instant>,
+    name_validating: bool,
+    name_valid: bool,
+    name_error: Option<String>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-enum Tab { About, AboutDetails, EditProfile, EditBio, Creations, People(SocialList) }
+enum Tab { About, AboutDetails, EditProfile, EditBio, EditDisplayName, Creations, People(SocialList) }
 
 pub(crate) enum Action { Back, Avatar(u64), Experience(u64), Profile(u64), Login }
 
@@ -287,8 +294,10 @@ enum Event {
     Header(u64, Result<Box<Platform>>),
     Supplement(u64, Result<Box<Platform>>),
     Mutation(u64, ProfileAction, Result<()>),
-    Bio(u64, u64, Result<String>),
+    Bio(u64, u64, Result<Identity>),
     BioSaved(u64, u64, Result<String>),
+    NameValidated(u64, u64, u64, Result<()>),
+    NameSaved(u64, u64, Result<String>),
     Wearing(u64, Result<Vec<Item>>),
     Featured(u64, Result<Vec<catalog::Experience>>),
     ItemImages(u64, Result<Vec<(crate::avatar_api::ImageKey, egui::ColorImage)>>),
@@ -395,7 +404,7 @@ impl Profile {
     }
 
     pub fn busy(&self) -> bool {
-        self.editor.loading || self.editor.saving || self.writing.is_some() || self.wearing.loading || self.featured_loading || self.featured.pending_images > 0 || self.item_images_loading > 0 || self.people_loading || self.people_images_loading > 0 || self.loading || self.header_loading || self.body_loading || self.portrait_loading || self.creations_loading || self.creations.pending_images > 0
+        self.editor.loading || self.editor.name_validating || self.editor.name_due.is_some() || self.editor.saving || self.writing.is_some() || self.wearing.loading || self.featured_loading || self.featured.pending_images > 0 || self.item_images_loading > 0 || self.people_loading || self.people_images_loading > 0 || self.loading || self.header_loading || self.body_loading || self.portrait_loading || self.creations_loading || self.creations.pending_images > 0
     }
 
     pub fn user_id(&self) -> Option<u64> { self.user }
@@ -448,7 +457,7 @@ impl Profile {
         self.header_loading = false;
         self.header_requested = false;
         self.reset_people();
-        if matches!(self.tab, Tab::EditProfile | Tab::EditBio) { self.tab = Tab::About; }
+        if matches!(self.tab, Tab::EditProfile | Tab::EditBio | Tab::EditDisplayName) { self.tab = Tab::About; }
     }
 
     pub fn open_social(&mut self, list: SocialList) {
@@ -460,8 +469,16 @@ impl Profile {
 
     pub fn close_drilldown(&mut self) -> bool {
         match self.tab {
-            Tab::EditBio if self.editor.saving => return true,
+            Tab::EditBio | Tab::EditDisplayName if self.editor.saving => return true,
             Tab::EditBio => { self.tab = Tab::EditProfile; self.editor.draft.clear(); self.editor.error = None; }
+            Tab::EditDisplayName => {
+                self.tab = Tab::EditProfile;
+                self.editor.name_draft.clear();
+                self.editor.name_revision += 1;
+                self.editor.name_due = None;
+                self.editor.name_validating = false;
+                self.editor.name_error = None;
+            }
             Tab::EditProfile => self.tab = Tab::About,
             Tab::People(_) => self.tab = self.social_return,
             Tab::Creations | Tab::AboutDetails => self.tab = Tab::About,
@@ -585,8 +602,7 @@ impl Profile {
         let (tx, ctx, generation, session) = (self.tx.clone(), ctx.clone(), self.account_generation, self.session.clone().unwrap());
         let editor_generation = self.editor.generation;
         std::thread::spawn(move || {
-            let result = session.get::<Identity>(&format!("https://users.roblox.com/v1/users/{}", session.profile.id))
-                .map(|identity| identity.description);
+            let result = session.get::<Identity>(&format!("https://users.roblox.com/v1/users/{}", session.profile.id));
             let _ = tx.send(Event::Bio(generation, editor_generation, result));
             ctx.request_repaint();
         });
@@ -611,17 +627,78 @@ impl Profile {
         });
     }
 
+    fn name_changed(&mut self, ctx: &egui::Context) {
+        self.editor.name_revision += 1;
+        self.editor.name_due = None;
+        self.editor.name_validating = false;
+        self.editor.name_valid = false;
+        self.editor.name_error = None;
+        let count = self.editor.name_draft.chars().count();
+        if count < 3 {
+            self.editor.name_error = Some("Use at least 3 characters.".into());
+            return;
+        }
+        if count > 20 {
+            self.editor.name_error = Some("Use no more than 20 characters.".into());
+            return;
+        }
+        self.editor.name_due = Some(Instant::now() + Duration::from_millis(500));
+        ctx.request_repaint_after(Duration::from_millis(500));
+    }
+
+    fn save_name(&mut self, ctx: &egui::Context) {
+        self.editor.saving = true;
+        self.editor.name_error = None;
+        self.action_notice = None;
+        let name = self.editor.name_draft.clone();
+        let (tx, ctx, generation, session) = (self.tx.clone(), ctx.clone(), self.account_generation, self.session.clone().unwrap());
+        let editor_generation = self.editor.generation;
+        std::thread::spawn(move || {
+            #[derive(Deserialize)]
+            #[serde(rename_all = "camelCase")]
+            struct DisplayName { display_name: Option<String> }
+            let url = format!("https://users.roblox.com/v1/users/{}/display-names", session.profile.id);
+            let result = session.patch(&url, &serde_json::json!({"newDisplayName":name}))
+                .and_then(|reply| crate::diagnostics::decode::<Option<DisplayName>>(reply, &url))
+                .map(|reply| reply.and_then(|reply| reply.display_name).unwrap_or(name));
+            let _ = tx.send(Event::NameSaved(generation, editor_generation, result));
+            ctx.request_repaint();
+        });
+    }
+
     fn show_editor(&mut self, ui: &mut egui::Ui) {
         ui.set_max_width(640.0);
-        ui.label(style::bold(match self.tab { Tab::EditBio => "About", _ => "Edit Profile" }, 26.0));
+        ui.label(style::bold(match self.tab {
+            Tab::EditBio => "About", Tab::EditDisplayName => "Display Name", _ => "Edit Profile",
+        }, 26.0));
         if self.editor.loading { ui.spinner(); }
+        if self.tab == Tab::EditDisplayName {
+            if let Some(error) = &self.editor.name_error { ui.colored_label(ui.visuals().error_fg_color, error); }
+            let changed = ui.add_enabled(!self.editor.saving, egui::TextEdit::singleline(&mut self.editor.name_draft)
+                .desired_width(f32::INFINITY).hint_text(self.session.as_ref().unwrap().display_name())).changed();
+            let cleared = ui.add_enabled(!self.editor.saving && !self.editor.name_draft.is_empty(), egui::Button::new("Clear")).clicked();
+            if cleared { self.editor.name_draft.clear(); }
+            if changed || cleared { self.name_changed(ui.ctx()); }
+            ui.label(format!("{}/20", self.editor.name_draft.chars().count()));
+            if self.editor.name_due.is_some() || self.editor.name_validating || self.editor.saving { ui.spinner(); }
+            if ui.add_enabled(!self.offline && !self.editor.saving && self.editor.name_valid, egui::Button::new("Save")).clicked() { self.save_name(ui.ctx()); }
+            return;
+        }
         if let Some(error) = &self.editor.error { ui.colored_label(ui.visuals().error_fg_color, error); }
         if self.tab == Tab::EditProfile {
             let names = self.header.as_ref().map(|header| (&header.names.primary_name, &header.names.username))
                 .or_else(|| self.identity.as_ref().map(|identity| (&identity.display_name, &identity.name)));
             ui.horizontal(|ui| {
                 ui.label("Display Name");
-                ui.add_enabled(false, egui::Button::new(names.map_or("—", |names| names.0)));
+                if ui.add_enabled(!self.editor.loading, egui::Button::new(self.session.as_ref().unwrap().display_name())).clicked() {
+                    self.editor.name_draft = self.session.as_ref().unwrap().display_name();
+                    self.editor.name_revision += 1;
+                    self.editor.name_due = None;
+                    self.editor.name_validating = false;
+                    self.editor.name_valid = true;
+                    self.editor.name_error = None;
+                    self.tab = Tab::EditDisplayName;
+                }
             });
             ui.horizontal(|ui| {
                 ui.label("Username");
@@ -745,6 +822,19 @@ impl Profile {
 
     pub fn poll(&mut self, ctx: &egui::Context) {
         if !self.header_requested { self.load_header(ctx); }
+        if !self.offline && self.tab == Tab::EditDisplayName && self.editor.name_due.is_some_and(|due| Instant::now() >= due) {
+            self.editor.name_due = None;
+            self.editor.name_validating = true;
+            let (tx, ctx, generation, session) = (self.tx.clone(), ctx.clone(), self.account_generation, self.session.clone().unwrap());
+            let (editor_generation, revision, name) = (self.editor.generation, self.editor.name_revision, self.editor.name_draft.clone());
+            std::thread::spawn(move || {
+                let mut url = url::Url::parse(&format!("https://users.roblox.com/v1/users/{}/display-names/validate", session.profile.id)).unwrap();
+                url.query_pairs_mut().append_pair("displayName", &name);
+                let result = session.get::<serde_json::Value>(url.as_str()).map(|_| ());
+                let _ = tx.send(Event::NameValidated(generation, editor_generation, revision, result));
+                ctx.request_repaint();
+            });
+        }
         while let Ok(event) = self.rx.try_recv() {
             match event {
                 Event::Identity(result) => {
@@ -777,7 +867,10 @@ impl Profile {
                     if generation != self.account_generation || editor_generation != self.editor.generation { continue; }
                     self.editor.loading = false;
                     match result {
-                        Ok(description) => self.editor.bio = Some(description),
+                        Ok(identity) => {
+                            self.session.as_ref().unwrap().set_display_name(&identity.display_name);
+                            self.editor.bio = Some(identity.description);
+                        }
                         Err(error) => self.editor.error = Some(error),
                     }
                 }
@@ -794,6 +887,32 @@ impl Profile {
                             self.action_notice = Some("Profile updated.".into());
                         }
                         Err(error) => self.editor.error = Some(error),
+                    }
+                }
+                Event::NameValidated(generation, editor_generation, revision, result) => {
+                    if generation != self.account_generation || editor_generation != self.editor.generation || revision != self.editor.name_revision { continue; }
+                    self.editor.name_validating = false;
+                    self.editor.name_valid = result.is_ok();
+                    self.editor.name_error = result.err();
+                }
+                Event::NameSaved(generation, editor_generation, result) => {
+                    if generation != self.account_generation || editor_generation != self.editor.generation { continue; }
+                    self.editor.saving = false;
+                    match result {
+                        Ok(name) => {
+                            self.session.as_ref().unwrap().set_display_name(&name);
+                            if let Some(identity) = &mut self.identity { identity.display_name.clone_from(&name); }
+                            let bio = self.editor.bio.take();
+                            let bio_error = self.editor.error.take();
+                            self.load_header(ctx);
+                            self.editor.bio = bio;
+                            self.editor.error = bio_error;
+                            self.editor.name_draft.clear();
+                            self.editor.name_error = None;
+                            self.tab = Tab::EditProfile;
+                            self.action_notice = Some("Display name updated.".into());
+                        }
+                        Err(error) => self.editor.name_error = Some(error),
                     }
                 }
                 Event::Mutation(generation, action, result) => {
@@ -1132,8 +1251,8 @@ impl Profile {
     pub fn show(&mut self, ui: &mut egui::Ui, session: Option<&Arc<RobloxSession>>) -> Option<Action> {
         let mut action = None;
         ui.horizontal(|ui| {
-            if ui.button("‹ Back").clicked() { action = Some(Action::Back); }
-            if ui.add_enabled(!self.offline && !self.loading && !self.editor.loading && !self.editor.saving && self.tab != Tab::EditBio && self.writing.is_none(), egui::Button::new("Refresh")).clicked() {
+            if ui.add_enabled(!self.editor.saving, egui::Button::new("‹ Back")).clicked() { action = Some(Action::Back); }
+            if ui.add_enabled(!self.offline && !self.loading && !self.editor.loading && !self.editor.saving && !matches!(self.tab, Tab::EditBio | Tab::EditDisplayName) && self.writing.is_none(), egui::Button::new("Refresh")).clicked() {
                 match self.tab {
                     Tab::EditProfile => self.load_bio(ui.ctx()),
                     Tab::People(_) => self.reset_people(),
@@ -1148,7 +1267,7 @@ impl Profile {
         for error in &self.errors { ui.colored_label(ui.visuals().error_fg_color, error); }
         if let Some(error) = &self.header_error {
             ui.colored_label(ui.visuals().error_fg_color, error);
-            if ui.add_enabled(!self.offline && self.writing.is_none() && !self.editor.saving && self.tab != Tab::EditBio, egui::Button::new("Retry profile")).clicked() { self.load_header(ui.ctx()); }
+            if ui.add_enabled(!self.offline && self.writing.is_none() && !self.editor.saving && !matches!(self.tab, Tab::EditBio | Tab::EditDisplayName), egui::Button::new("Retry profile")).clicked() { self.load_header(ui.ctx()); }
         }
         if let Some(error) = &self.body_error {
             ui.colored_label(ui.visuals().error_fg_color, error);
@@ -1159,7 +1278,7 @@ impl Profile {
         if self.identity.as_ref().is_some_and(|identity| identity.is_banned) {
             return self.show_header(ui, session).or(action);
         }
-        if matches!(self.tab, Tab::EditProfile | Tab::EditBio) { self.show_editor(ui); return action; }
+        if matches!(self.tab, Tab::EditProfile | Tab::EditBio | Tab::EditDisplayName) { self.show_editor(ui); return action; }
         if self.tab == Tab::AboutDetails {
             if self.sections.about.is_some() { self.show_about(ui); }
             if !self.header_loading && !self.body_loading && self.sections.about.is_none() { ui.label("About information is unavailable."); }
@@ -1301,11 +1420,13 @@ mod tests {
         assert_eq!(profile.tab, Tab::EditProfile);
         let previous_editor = profile.editor.generation;
         profile.load_bio(&ctx);
-        profile.tx.send(Event::Bio(profile.account_generation, previous_editor, Ok("Stale reopened biography".into()))).unwrap();
+        profile.tx.send(Event::Bio(profile.account_generation, previous_editor, Ok(Identity { id: 7, description: "Stale reopened biography".into(), ..identity() }))).unwrap();
         profile.tx.send(Event::BioSaved(profile.account_generation, previous_editor, Ok("Stale reopened save".into()))).unwrap();
+        profile.tx.send(Event::NameValidated(profile.account_generation, previous_editor, 0, Ok(()))).unwrap();
+        profile.tx.send(Event::NameSaved(profile.account_generation, previous_editor, Ok("Stale reopened name".into()))).unwrap();
         profile.poll(&ctx);
         assert!(profile.editor.bio.is_none() && profile.action_notice.is_none());
-        profile.tx.send(Event::Bio(profile.account_generation, profile.editor.generation, Ok(String::new()))).unwrap();
+        profile.tx.send(Event::Bio(profile.account_generation, profile.editor.generation, Ok(Identity { id: 7, description: String::new(), ..identity() }))).unwrap();
         profile.poll(&ctx);
         click_profile(&mut profile, &ctx, 700.0, "About");
         assert_eq!(profile.tab, Tab::EditBio);
@@ -1325,6 +1446,7 @@ mod tests {
     #[test]
     fn bio_save_keeps_failed_draft_and_only_accepted_result_returns_to_editor() {
         let ctx = egui::Context::default();
+        crate::style::install(&ctx);
         let mut profile = Profile::new(true);
         profile.open(&ctx, 7);
         profile.sync_session(Some(test_session()));
@@ -1333,6 +1455,7 @@ mod tests {
         profile.editor.draft = "Unsaved biography".into();
         profile.editor.saving = true;
         profile.tab = Tab::EditBio;
+        assert!(click_profile(&mut profile, &ctx, 700.0, "‹ Back").is_none());
         assert!(profile.close_drilldown());
         assert_eq!(profile.tab, Tab::EditBio);
         assert!(profile.action_notice.is_none());
@@ -1353,6 +1476,90 @@ mod tests {
     }
 
     #[test]
+    fn display_name_controls_validate_unicode_and_discard_superseded_results() {
+        for width in [480.0, 700.0, 1440.0] {
+            for theme in [egui::ThemePreference::Dark, egui::ThemePreference::Light] {
+                let ctx = egui::Context::default();
+                crate::style::install(&ctx);
+                ctx.set_theme(theme);
+                let mut profile = Profile::new(true);
+                profile.open(&ctx, 7);
+                profile.sync_session(Some(test_session()));
+                profile.select_action(&ctx, ProfileAction::EditProfile);
+                profile.editor.bio = Some("Kept biography".into());
+                click_profile(&mut profile, &ctx, width, "Test");
+                assert_eq!(profile.tab, Tab::EditDisplayName);
+                click_profile(&mut profile, &ctx, width, "Clear");
+                assert!(!profile.editor.name_valid && profile.editor.name_due.is_none());
+                assert_eq!(profile.editor.name_error.as_deref(), Some("Use at least 3 characters."));
+                click_profile(&mut profile, &ctx, width, "Test");
+                let (_, output) = profile_frame(&mut profile, &ctx, width, vec![egui::Event::Text("名字甲".into())]);
+                assert_eq!(profile.editor.name_draft, "名字甲");
+                assert!(profile.editor.name_due.is_some() && !profile.editor.name_valid);
+                assert!(output.shapes.iter().any(|shape| matches!(&shape.shape, egui::Shape::Text(text) if text.galley.text() == "3/20")));
+                let (generation, editor_generation, revision) = (profile.account_generation, profile.editor.generation, profile.editor.name_revision);
+                profile.tx.send(Event::NameValidated(generation, editor_generation, revision - 1, Ok(()))).unwrap();
+                profile.poll(&ctx);
+                assert!(!profile.editor.name_valid);
+                profile.editor.name_due = None;
+                profile.editor.name_validating = true;
+                profile.tx.send(Event::NameValidated(generation, editor_generation, revision, Ok(()))).unwrap();
+                profile.tx.send(Event::NameValidated(generation, editor_generation, revision - 1, Err("Old validation failure".into()))).unwrap();
+                profile.poll(&ctx);
+                assert!(profile.editor.name_valid && profile.editor.name_error.is_none());
+                click_profile(&mut profile, &ctx, width, "Clear");
+                click_profile(&mut profile, &ctx, width, "Test");
+                profile_frame(&mut profile, &ctx, width, vec![egui::Event::Text("甲".repeat(21))]);
+                assert_eq!(profile.editor.name_error.as_deref(), Some("Use no more than 20 characters."));
+                assert!(!profile.editor.name_valid && profile.editor.name_due.is_none());
+                assert!(click_profile(&mut profile, &ctx, width, "Save").is_none());
+                assert!(!profile.editor.saving && profile.action_notice.is_none());
+                assert!(profile.close_drilldown());
+                assert_eq!(profile.tab, Tab::EditProfile);
+                assert!(profile.editor.name_draft.is_empty() && profile.editor.name_due.is_none());
+                assert_eq!(profile.editor.bio.as_deref(), Some("Kept biography"));
+            }
+        }
+    }
+
+    #[test]
+    fn display_name_save_preserves_failed_input_and_updates_shared_account_only_after_acceptance() {
+        let ctx = egui::Context::default();
+        crate::style::install(&ctx);
+        let session = test_session();
+        let mut profile = Profile::new(true);
+        profile.open(&ctx, 7);
+        profile.sync_session(Some(session.clone()));
+        profile.select_action(&ctx, ProfileAction::EditProfile);
+        profile.editor.bio = Some("Kept biography".into());
+        click_profile(&mut profile, &ctx, 700.0, "Test");
+        profile.editor.name_draft = "Changed Name".into();
+        profile.editor.saving = true;
+        assert!(click_profile(&mut profile, &ctx, 700.0, "‹ Back").is_none());
+        assert!(profile.close_drilldown());
+        assert_eq!(profile.tab, Tab::EditDisplayName);
+        assert_eq!(session.display_name(), "Test");
+        assert!(profile.action_notice.is_none());
+        profile.tx.send(Event::NameSaved(profile.account_generation, profile.editor.generation, Err("Display name recently changed".into()))).unwrap();
+        profile.poll(&ctx);
+        assert_eq!(profile.tab, Tab::EditDisplayName);
+        assert_eq!(profile.editor.name_draft, "Changed Name");
+        assert_eq!(profile.editor.name_error.as_deref(), Some("Display name recently changed"));
+        assert_eq!(session.display_name(), "Test");
+        profile.editor.saving = true;
+        profile.tx.send(Event::NameSaved(profile.account_generation, profile.editor.generation, Ok("Accepted Name".into()))).unwrap();
+        profile.poll(&ctx);
+        assert_eq!(profile.tab, Tab::EditProfile);
+        assert!(profile.editor.name_draft.is_empty() && profile.editor.name_error.is_none());
+        assert_eq!(profile.editor.bio.as_deref(), Some("Kept biography"));
+        assert_eq!(profile.action_notice.as_deref(), Some("Display name updated."));
+        assert_eq!(session.display_name(), "Accepted Name");
+        assert_eq!(session.display(), "Accepted Name (@test)");
+        assert!(Arc::ptr_eq(&session, profile.session.as_ref().unwrap()));
+        assert_eq!((session.profile.id, session.profile.name.as_str()), (7, "test"));
+    }
+
+    #[test]
     fn bio_reads_and_writes_never_survive_an_account_change() {
         let ctx = egui::Context::default();
         let mut profile = Profile::new(true);
@@ -1364,15 +1571,19 @@ mod tests {
         profile.editor.draft = "Private draft".into();
         profile.editor.saving = true;
         profile.sync_session(None);
-        profile.tx.send(Event::Bio(generation, 0, Ok("Old account biography".into()))).unwrap();
+        profile.tx.send(Event::Bio(generation, 0, Ok(Identity { id: 7, description: "Old account biography".into(), ..identity() }))).unwrap();
         profile.tx.send(Event::Bio(generation, 0, Err("Old read failure".into()))).unwrap();
         profile.tx.send(Event::BioSaved(generation, 0, Ok("Old saved biography".into()))).unwrap();
         profile.tx.send(Event::BioSaved(generation, 0, Err("Old write failure".into()))).unwrap();
+        profile.tx.send(Event::NameValidated(generation, 0, 0, Ok(()))).unwrap();
+        profile.tx.send(Event::NameSaved(generation, 0, Ok("Old account name".into()))).unwrap();
+        profile.tx.send(Event::NameSaved(generation, 0, Err("Old name failure".into()))).unwrap();
         profile.poll(&ctx);
         assert_eq!(profile.tab, Tab::About);
         assert!(profile.editor.bio.is_none() && profile.editor.draft.is_empty());
         assert!(!profile.editor.saving && !profile.editor.loading);
         assert!(profile.editor.error.is_none() && profile.action_notice.is_none());
+        assert!(profile.editor.name_draft.is_empty() && profile.editor.name_due.is_none() && profile.editor.name_error.is_none());
     }
 
     #[test]

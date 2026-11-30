@@ -303,7 +303,7 @@ impl AvatarEditor {
             });
         }
         if let Some(session) = &self.session {
-            ui.label(RichText::new(session.profile.display()).color(style::colors(ui.ctx()).muted));
+            ui.label(RichText::new(session.display()).color(style::colors(ui.ctx()).muted));
         }
         ui.add_space(16.0);
         let wide = ui.available_width() >= 850.0;

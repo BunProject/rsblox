@@ -35,7 +35,8 @@ Windows／Android 建置 [46232589302](https://github.com/BunProject/rsblox/acti
 - [x] 寫入期間停用重複操作與重新整理；僅在 API 成功後顯示成功並重取 Profile，切換帳號清除並丟棄舊成功／失敗回應。
 - [x] 未登入操作開啟既有登入視窗；Block 先確認，Cancel／Escape 不寫入且不離開 Profile；Pending／CannotAddFriend 保持停用，自己的 Avatar 入口不重複且保留各分頁導覽。
 - [x] 接上自己帳號的 Edit Profile → About 編輯 → Save／返回：使用原版 Users GET／description POST，保留失敗草稿，成功後重取 Profile；訪客導向登入、其他帳號無編輯權，舊帳號／舊編輯頁回應不會覆蓋新狀態。
-- [ ] 以已授權帳號驗證 biography 真實儲存、過濾／PIN／節流拒絕及原生畫面；display name／username、ProfilePlatform bio 分支與編輯器其餘政策仍未完成。
+- [x] 接上 Display Name 站內編輯：原版 3–20 Unicode 字元計數與 500ms 驗證、實際 Users validate GET／display-names PATCH；只在 accepted result 後更新名稱，保留失敗輸入，忽略舊字串／舊頁面／舊帳號回應。名稱快取不替換 session，帳號／Avatar 顯示共用更新而不重設草稿。
+- [ ] 以已授權帳號驗證 biography／Display Name 真實儲存、過濾／PIN／冷卻／節流拒絕及原生畫面；username、ProfilePlatform bio 分支與編輯器其餘政策仍未完成。
 - [ ] 以已授權測試帳號及對象驗證上述真實寫入、服務拒絕、資料刷新與帳號切換。測試 session／回應生命週期測試不是登入後端到端證據。
 - [ ] Follow／Unfollow 的實際使用者 IXP 條件與操作、Report 原版流程、其他平台／實驗變體。
 - [ ] 納入實際 CurrentlyWearing／Experiences／ProfileBackground 等資料；缺席元件與隱私限制不改成假內容或「空資料成功」。
@@ -61,6 +62,8 @@ Actions 增量目前的原版／備用字型測試各 78 項通過、12 項有�
 About 增量的原版／備用字型測試各 81 項通過、12 項有意略過，三項實際公開 contract 與跨平台 Clippy／原生 build 通過。實測發現 onlyEssentialComponents=false 不是完整回應，單獨取代初始請求會丟失 header；已改為原版兩階段合併，且真實公開 contract 直接測非同步 loader。原生寬／窄版 Profile／登入入口已重跑並正常退出0；匿名 users1／156 未提供 About，沒有向產品畫面注入資料，故這些圖片不算 About 詳情端到端驗證。當前採 #491 的 legacy 詳情頁基線，不宣稱已確認使用者的實際 sheet 實驗；Windows／Android [46274819191](https://github.com/BunProject/rsblox/actions/runs/46274819191) 已成功，對應 dbef405；22 張 PNG、六個字型、兩個無專有字型的安裝包及七張 Linux 圖片已獨立核對。八張 Profile／Followers Windows 圖片已檢查：備用字型 dark 寬版載入真實穿戴，其餘五張主內容圖為 catalog HTTP 429／Retry items，兩張 Followers 為登入入口；皆未提供非空 About。完整記錄為 profileAboutVerification，並不代表 Windows 點按或 About 服務詳情已驗證。
 
 補充重試現在只重取 supplementary partition，不清除已成功的 header／數量、服務排序與穿戴，也不重送 essential 請求。三項真實公開 contract 已重跑，其中內容 contract 檢查實際重試前後保留上述資料；原版／備用字型仍各81項通過、12項有意略過，跨平台 Clippy 通過。Windows／Android [46276904282](https://github.com/BunProject/rsblox/actions/runs/46276904282) 已成功，對應411d3fd；22張 Windows PNG 尺寸／雜湊／退出狀態、六個字型與兩個無專有字型的安裝包已獨立核對，dist 已更新至此版本，尚不含其後的 biography 編輯。八張 Profile／Followers 圖片已檢查：兩種字型 dark 寬版載入真實穿戴，其餘四張主內容圖為 catalog HTTP429／Retry items，兩張 Followers 為登入入口。完整記錄為 profileSupplementRetryVerification；啟動畫面不證明 Retry details 的指標操作或登入後驗證。
+
+Display Name 增量的原版／備用字型各86項通過、12項有意略過；Linux／Windows／Android Clippy、原生 build 與19項來源解析通過。真實控制項覆蓋480／700／1440 dark／light、Unicode計數、Clear／輸入／取消、過期驗證、失敗輸入及 accepted result 後的共用名稱更新，不替換session或帳號ID。已重跑的3項公開 live contract 均因連線逾時失敗，不能算通過；原生Linux仍取得ProfilePlatform／穿戴／作品而保留Users請求錯誤，五張畫面確認錯誤／登入／Escape／返回Home，退出0，並不是登入後編輯器證據。先前biography版72d7b46的Windows／Android CI46279852834已通過，22張PNG、六個字型、兩個無專有字型包已核對；八張Profile／Followers圖為1張成功穿戴、5張429／Retry items、2張登入。dist更新至72d7b46，不含Display Name後續實作。原版照片入口#47005的相機／表情分支、username嵌入頁、實際登入寫入與平台政策仍未完成。
 
 ### 接續補全
 

@@ -1611,5 +1611,44 @@
     },
     "scope": "Windows startup rendering and package checks only. No pointer-driven supplementary retry, signed-in editor, authenticated reads/writes, Windows input, Android device flow or full parity verified. Does not contain the later biography editor.",
     "visualReview": "Eight Profile/Followers PNGs inspected: both dark desktop overviews load real wearing metadata/art and experiences; the other four overview captures show catalog HTTP 429 and Retry items. Both Followers captures show login. No nonempty About or biography editor is present."
+  },
+  "profileBiographyEditorVerification": {
+    "commit": "72d7b462475c5cc4ab37efed7fecbd10a616ce9d",
+    "run": "https://github.com/BunProject/rsblox/actions/runs/46279852834",
+    "artifact": "rsblox-windows-ui",
+    "verifiedPngCount": 22,
+    "captureManifestSha256": {
+      "captures.json": "ade239201d6f7118fe66f1884129ec6f1686160e0da4b4c5ae0219ed47e5109d",
+      "reference-fonts/captures.json": "00efb5e0da0e5b5569b122c514ff0e1d87421b70bfb637537ed81dde385abed4"
+    },
+    "fontManifest": {
+      "source": {
+        "deployment": "version-2c6fd5e09aaf4cfa",
+        "packages": [
+          {
+            "url": "https://setup.rbxcdn.com/version-2c6fd5e09aaf4cfa-content-fonts.zip",
+            "sha256": "21f2759a5148c427118911ae402be2a2def56f29bedbd33ace3ed2ed714422fb"
+          },
+          {
+            "url": "https://setup.rbxcdn.com/version-2c6fd5e09aaf4cfa-extracontent-luapackages.zip",
+            "sha256": "90cade7d69c9970a107f6df19cbf5a9115c3fe63fbd0d4065d534aca83c32883"
+          }
+        ]
+      },
+      "fonts": {
+        "BuilderSans-Regular.otf": "40a248a2229bdd7f0c8f924ef8c94356437d903ac58cf69a06217b9382e88af4",
+        "BuilderSans-Bold.otf": "30a9f5a26fd341c2b4a8ee1418b3061445c7c6ce8b4b2565b04480c1b1328af4",
+        "BuilderSans-Medium.otf": "9f2d5253ab8ecefddfdebaef4c578eb3d1a2985589615604982d84fcabf6221d",
+        "BuilderSans-ExtraBold.otf": "0837070a1713fc7647e74ec51b80ab9d4bce6af5448117c5711bc8a139f3adf0",
+        "BuilderIcons-Regular.ttf": "1124f350be399fc359e27713d8d1b295eca65c0acb32971f0bbea1baaf2df95a",
+        "BuilderIcons-Filled.ttf": "eef345e97315269009f7a2bcc426f6dc03ac09a3971cb50004bcf83e9bd5963a"
+      }
+    },
+    "packageSha256": {
+      "rsblox.exe": "30f37463a86f1c1bb740f9f90cb170f6ee0332352f559b1053366eddb6545bb2",
+      "rsblox-android-arm64.apk": "dd18735eae5d04570030f9bdefc1536bbfcb84a1255f20e974ba61bfff70bd05"
+    },
+    "scope": "Windows startup rendering and package checks only. No signed-in biography editor, authenticated write, Windows input, Android device flow or full parity. Does not include the later Display Name increment.",
+    "visualReview": "Eight Profile/Followers PNGs inspected: fallback dark desktop loads real wearing metadata/art and experiences; the other five overview captures show catalog HTTP429/Retry items. Both Followers captures show login. No signed-in editor is present."
   }
 }

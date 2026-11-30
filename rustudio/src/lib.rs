@@ -763,7 +763,7 @@ impl ClientApp {
             ui.label(RichText::new(format!("rsblox {}", env!("CARGO_PKG_VERSION"))).color(style::colors(ui.ctx()).muted));
             ui.separator();
             ui.checkbox(&mut self.show_preview, "Show Connections");
-            let account = self.account.session.as_ref().map(|session| session.profile.display())
+            let account = self.account.session.as_ref().map(|session| session.display())
                 .unwrap_or_else(|| "Not signed in".into());
             ui.label(RichText::new(account).color(style::colors(ui.ctx()).muted));
             if ui.button("Manage account").clicked() {
