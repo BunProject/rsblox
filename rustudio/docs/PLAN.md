@@ -76,9 +76,9 @@ Report 增量當時的 `dist/` 對應原始碼版40a7a73，包含先前的 biogr
 
 穿戴商品詳情增量的原版／備用字型各95項通過、14項有意略過；控制項覆蓋480／700／1440 dark／light、Tab／Enter、巢狀返回、同人物創作者、快取重用、重新整理失敗及帳號／舊回應隔離。獨立 Asset contract 已取得實際 metadata 與420×420 CDN 圖片；Bundle contract 回HTTP429失敗。原生Linux已檢查訪客 Profile → cap詳情 → 創作者 → Escape回商品 →700px窄版 → Escape回主頁；首次驅動關閉逾時，修正X11同步後的另一次執行正常退出0，但該次主頁是429狀態。這些不是購買、完整Bundle端到端或Windows輸入證據；Profile及整體目標仍進行中，未追加WebView功能／實機測試。
 
-穿戴商品版77f86c0的 [Windows／Android CI46351293957](https://github.com/BunProject/rsblox/actions/runs/46351293957) 已成功；22張Windows PNG尺寸／雜湊／退出狀態、六個字型雜湊與兩個安裝包獨立核對，`dist/`及其checksum已更新至此原始碼版本。已檢查的八張Profile／Followers圖為兩張成功穿戴主頁、四張catalog429主頁、兩張登入入口；皆不是Windows點按或商品詳情E2E。記錄為`profileWornItemVerification`，保留Asset live通過／Bundle live失敗與WebView裝置驗證交接的限制。
+穿戴商品版77f86c0的 [Windows／Android CI46351293957](https://github.com/BunProject/rsblox/actions/runs/46351293957) 已成功；22張Windows PNG尺寸／雜湊／退出狀態、六個字型雜湊與兩個安裝包獨立核對，當時的`dist/`及其checksum對應此原始碼版本。已檢查的八張Profile／Followers圖為兩張成功穿戴主頁、四張catalog429主頁、兩張登入入口；皆不是Windows點按或商品詳情E2E。記錄為`profileWornItemVerification`，保留Asset live通過／Bundle live失敗與WebView裝置驗證交接的限制。
 
-收藏增量依原版 #4759／#4763／#4766／#4771／#4775 接上同帳號 Asset／Bundle GET、POST及DELETE。原版／備用字型各100項通過、14項有意略過，三平台Clippy、Linux build及19項來源解析通過；真實loopback HTTP覆蓋DELETE空body、CSRF輪替、拒絕回應與遮蔽，不是Roblox登入寫入證據。原生Linux訪客從真實cap詳情按Favorite開啟登入、Escape關閉、700px版面與Escape返回主頁已檢查，正常退出0；PageDown沒有捲動窄版，因此不宣稱該圖證明鍵盤存取折線下控制項。收藏登入後服務驗證及Profile其餘主要內容仍未完成；目前已核對的安裝包仍為前述77f86c0。
+收藏增量依原版 #4759／#4763／#4766／#4771／#4775 接上同帳號 Asset／Bundle GET、POST及DELETE。原版／備用字型各100項通過、14項有意略過，三平台Clippy、Linux build及19項來源解析通過；真實loopback HTTP覆蓋DELETE空body、CSRF輪替、拒絕回應與遮蔽，不是Roblox登入寫入證據。原生Linux訪客從真實cap詳情按Favorite開啟登入、Escape關閉、700px版面與Escape返回主頁已檢查，正常退出0；PageDown沒有捲動窄版，因此不宣稱該圖證明鍵盤存取折線下控制項。收藏登入後服務驗證及Profile其餘主要內容仍未完成；收藏版 f6b9c2d 的 Windows／Android CI46355533523 已成功，22張PNG、六個字型雜湊、兩個安裝包、授權檔及無獨立字型的檢查均通過；`dist/`與checksum已更新。八張檢查圖為一張成功穿戴主頁、五張catalog429主頁、兩張登入入口，記錄為`profileItemFavoriteVerification`，不是收藏點按或登入寫入證據。
 
 ### 接續補全
 
