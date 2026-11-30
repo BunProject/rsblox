@@ -82,7 +82,7 @@ impl ProfileAction {
 
     fn enabled(self) -> bool {
         matches!(self, Self::AddFriend | Self::AcceptFriendRequest | Self::IgnoreFriendRequest
-            | Self::Unfriend | Self::Block | Self::Unblock | Self::EditAvatar | Self::EditProfile)
+            | Self::Unfriend | Self::Block | Self::Unblock | Self::EditAvatar | Self::EditProfile) || (self == Self::Report && cfg!(not(target_os = "android")))
     }
 
     fn notice(self) -> &'static str {
@@ -287,7 +287,7 @@ struct ProfileEditor {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 enum Tab { About, AboutDetails, EditProfile, EditBio, EditDisplayName, Creations, People(SocialList) }
 
-pub(crate) enum Action { Back, Avatar(u64), Experience(u64), Profile(u64), Login }
+pub(crate) enum Action { Back, Avatar(u64), Experience(u64), Profile(u64), Login, #[cfg(not(target_os = "android"))] Report(u64) }
 
 enum Event {
     Identity(Result<Identity>),
@@ -543,6 +543,8 @@ impl Profile {
 
     fn select_action(&mut self, ctx: &egui::Context, action: ProfileAction) -> Option<Action> {
         if self.session.is_none() { return Some(Action::Login); }
+        #[cfg(not(target_os = "android"))]
+        if action == ProfileAction::Report { return Some(Action::Report(self.user.unwrap())); }
         if action == ProfileAction::EditAvatar { return Some(Action::Avatar(self.user.unwrap())); }
         if action == ProfileAction::EditProfile {
             self.tab = Tab::EditProfile;
@@ -2185,6 +2187,44 @@ mod tests {
         profile_frame(&mut profile, &ctx, 700.0, Vec::new());
         assert!(matches!(click_profile(&mut profile, &ctx, 700.0, "Edit Avatar"), Some(Action::Avatar(7))));
     }
+    #[cfg(not(target_os = "android"))]
+    #[test]
+    fn report_routes_internally_and_back_and_account_switch_preserve_profile_navigation() {
+        use crate::tests::{click_text, frame};
+        let ctx = egui::Context::default();
+        let mut app = crate::ClientApp::new(&ctx, crate::LaunchOptions { offline: true, ..Default::default() });
+        app.account.session = Some(test_session());
+        app.open_profile(&ctx, 1);
+        app.profile.sync_session(app.account.session.clone());
+        app.profile.offline = false;
+        app.profile.header_requested = true;
+        app.profile.header = Some(header(Some(false)));
+        app.profile.component_ordering = vec![Component::Actions];
+        app.profile.sections.actions = Some(serde_json::from_value(serde_json::json!({"buttons":[],"contextual":["Report"]})).unwrap());
+        let scroll = app.profile.scroll_id();
+        frame(&mut app, &ctx, 1440.0);
+        click_text(&mut app, &ctx, "More actions");
+        click_text(&mut app, &ctx, "Report");
+        assert_eq!(app.page, crate::Page::Report);
+        assert!(Arc::ptr_eq(&app.web_report.as_ref().unwrap().session, app.account.session.as_ref().unwrap()));
+        assert!(app.profile.writing.is_none() && app.profile.action_notice.is_none());
+        click_text(&mut app, &ctx, "‹ Back");
+        assert_eq!(app.page, crate::Page::Profile);
+        assert!(app.web_report.is_none());
+        assert_eq!(app.profile.scroll_id(), scroll);
+        click_text(&mut app, &ctx, "More actions");
+        click_text(&mut app, &ctx, "Report");
+        app.profile.offline = true;
+        app.account.session = None;
+        frame(&mut app, &ctx, 700.0);
+        assert_eq!(app.page, crate::Page::Profile);
+        assert!(app.web_report.is_none());
+        app.profile.header = Some(header(Some(false)));
+        app.profile.component_ordering = vec![Component::Actions];
+        app.profile.sections.actions = Some(serde_json::from_value(serde_json::json!({"buttons":[],"contextual":["Report"]})).unwrap());
+        assert!(matches!(app.profile.select_action(&ctx, ProfileAction::Report), Some(Action::Login)));
+    }
+
 
     #[test]
     fn block_confirmation_cancel_and_escape_never_send_a_mutation() {

@@ -113,6 +113,11 @@ impl RobloxSession {
         *self.display_name.lock().unwrap() = Some(name.to_owned());
     }
 
+    #[cfg(not(target_os = "android"))]
+    pub fn web_cookie(&self) -> Zeroizing<String> {
+        Zeroizing::new(self.cookie.lock().unwrap().to_string())
+    }
+
     pub fn remember(&self) -> Result<()> {
         let _lock = STORAGE.lock().unwrap();
         if !self.active.load(Ordering::SeqCst) {

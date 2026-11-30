@@ -19,6 +19,8 @@ mod menu_list;
 mod settings;
 mod search;
 mod profile;
+#[cfg(not(target_os = "android"))]
+mod web_report;
 
 pub use connections_api::SocialList;
 use catalog::Experience;
@@ -63,6 +65,8 @@ enum Page {
     AppInformation,
     Settings,
     DevicePreferences,
+    #[cfg(not(target_os = "android"))]
+    Report,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -105,6 +109,8 @@ pub struct ClientApp {
     show_preview: bool,
     log_export: Option<Receiver<account::Result<String>>>,
     log_status: Option<String>,
+    #[cfg(not(target_os = "android"))]
+    web_report: Option<web_report::Report>,
 }
 
 impl ClientApp {
@@ -155,6 +161,8 @@ impl ClientApp {
             show_preview: true,
             log_export: None,
             log_status: None,
+            #[cfg(not(target_os = "android"))]
+            web_report: None,
         };
         if let Some(id) = app.options.experience { app.open_experience(ctx, id); }
         if let Some(user) = app.options.profile {
@@ -234,6 +242,12 @@ impl ClientApp {
         self.profile.open(ctx, user);
     }
 
+    #[cfg(not(target_os = "android"))]
+    fn close_report(&mut self) {
+        self.web_report = None;
+        if self.page == Page::Report { self.page = Page::Profile; }
+    }
+
     fn back_profile(&mut self) {
         if self.profile.close_drilldown() { return; }
         if let Some(previous) = self.profile_history.pop() {
@@ -305,6 +319,8 @@ impl ClientApp {
             let closed_profile_dialog = self.page == Page::Profile && self.profile.close_dialog();
             if self.dialog.is_none() && !self.account.open && !closed_profile_dialog {
                 match self.page {
+                    #[cfg(not(target_os = "android"))]
+                    Page::Report => self.close_report(),
                     Page::Experience => self.page = self.detail_return,
                     Page::Profile => self.back_profile(),
                     Page::PublicAvatar => self.page = Page::Profile,
@@ -344,6 +360,11 @@ impl ClientApp {
         egui::CentralPanel::default()
             .frame(egui::Frame::new().fill(style::colors(ui.ctx()).background).inner_margin(match self.page { Page::More | Page::About | Page::SafetySupport | Page::AppInformation | Page::Settings | Page::DevicePreferences => egui::Margin::ZERO, _ => egui::Margin::symmetric(32, 22) }))
             .show(ui, |ui| {
+                #[cfg(not(target_os = "android"))]
+                if self.page == Page::Report {
+                    if self.web_report.as_mut().unwrap().show(ui) { self.close_report(); }
+                    return;
+                }
                 let detail = (self.page == Page::Experience).then(|| self.details.game.as_ref().map(|game| game.universe_id)).flatten();
                 let profile = (self.page == Page::Profile).then(|| self.profile.scroll_id());
                 egui::ScrollArea::vertical().id_salt(("page", self.page as u8, self.search_query().is_empty(), detail, self.collection.as_deref(), profile))
@@ -354,6 +375,11 @@ impl ClientApp {
         self.search_feed.fetch_images(&ctx);
         self.show_dialog(&ctx);
         self.account.show(&ctx, self.options.offline);
+        #[cfg(not(target_os = "android"))]
+        if self.web_report.as_ref().is_some_and(|report| self.page != Page::Report || report.closed()
+            || !self.account.session.as_ref().is_some_and(|session| std::sync::Arc::ptr_eq(session, &report.session))) {
+            self.close_report();
+        }
         if let Some(user) = self.connections.profile_request.take() { self.open_profile(&ctx, user); }
     }
 
@@ -537,6 +563,11 @@ impl ClientApp {
                 Some(profile::Action::Profile(user)) => self.open_profile(ui.ctx(), user),
                 Some(profile::Action::Login) => self.account.open = true,
                 Some(profile::Action::Experience(id)) => self.open_experience(ui.ctx(), id),
+                #[cfg(not(target_os = "android"))]
+                Some(profile::Action::Report(user)) => {
+                    self.go(Page::Report);
+                    self.web_report = Some(web_report::Report::new(user, self.account.session.as_ref().unwrap().clone()));
+                }
                 Some(profile::Action::Avatar(user)) => {
                     if self.account.session.as_ref().is_some_and(|session| session.profile.id == user) {
                         self.go(Page::Avatar);
@@ -572,6 +603,8 @@ impl ClientApp {
             false => match self.page {
                 Page::Home => "Home", Page::Charts => "Charts",
                 Page::All => self.collection.as_ref().and_then(|id| self.feed().collections.iter().find(|collection| collection.id == *id)).map(|collection| collection.title.as_str()).unwrap_or("Experiences"),
+                #[cfg(not(target_os = "android"))]
+                Page::Report => "Report",
                 Page::Avatar | Page::PublicAvatar => "Avatar", Page::Connections => "Connections", Page::Profile => "Profile", Page::Experience => "Experience", Page::More => "More", Page::About => "About", Page::SafetySupport => "Help & Safety", Page::AppInformation => "App Information", Page::Settings => "Settings", Page::DevicePreferences => "Device Preferences",
             },
         };
@@ -854,6 +887,13 @@ impl eframe::App for ClientApp {
         if self.page == Page::Avatar && let Some(state) = frame.wgpu_render_state() { self.avatar.viewer.install_gpu(state); }
         if self.page == Page::PublicAvatar && let Some(state) = frame.wgpu_render_state() { self.public_avatar.viewer.install_gpu(state); }
         self.render(ui);
+        #[cfg(not(target_os = "android"))]
+        if let Some(report) = &mut self.web_report {
+            let visible = self.page == Page::Report && !self.account.open && !self.search_suggestions.is_open() && self.dialog.is_none() && !egui::Popup::is_any_open(ui.ctx());
+            report.update(frame, ui.ctx(), visible);
+        }
+        #[cfg(not(target_os = "android"))]
+        web_report::pump();
         self.capture(ui.ctx());
     }
 }
@@ -956,7 +996,7 @@ mod tests {
         app.charts.collections = app.home.collections.clone();
         app
     }
-    fn frame(app: &mut ClientApp, ctx: &egui::Context, width: f32) -> egui::FullOutput {
+    pub(super) fn frame(app: &mut ClientApp, ctx: &egui::Context, width: f32) -> egui::FullOutput {
         let mut output = ctx.run_ui(egui::RawInput {
             screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(width, 1000.0))),
             ..Default::default()
@@ -1684,10 +1724,10 @@ mod tests {
         output
     }
 
-    fn click_text(app: &mut ClientApp, ctx: &egui::Context, label: &str) {
+    pub(super) fn click_text(app: &mut ClientApp, ctx: &egui::Context, label: &str) {
         let output = frame(app, ctx, 1440.0);
         let position = output.shapes.iter().find_map(|shape| match &shape.shape {
-            egui::Shape::Text(text) if text.galley.text() == label => Some(text.pos + text.galley.size() * 0.5),
+            egui::Shape::Text(text) if text.galley.text() == label || (label == "More actions" && text.pos.x > 64.0 && matches!(text.galley.text(), "\u{f131}" | "\u{ea95}")) => Some(text.pos + text.galley.size() * 0.5),
             _ => None,
         }).unwrap_or_else(|| panic!("Missing clickable text: {label}"));
         for pressed in [true, false] {

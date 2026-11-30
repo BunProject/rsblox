@@ -70,7 +70,7 @@ jobs:
           Copy-Item target/x86_64-pc-windows-msvc/release/rsblox.exe dist/rsblox.exe
           New-Item -ItemType Directory -Force dist/tools | Out-Null
           Copy-Item tools/prepare_assets.py dist/tools/
-          Copy-Item LICENSE, README.md dist/
+          Copy-Item LICENSE, README.md, WEBVIEW-LICENSES.txt dist/
           Copy-Item upstream/LICENSE-MIT dist/RUSTUDIO-LICENSE-MIT
           Copy-Item upstream/assets/tabler/LICENSE dist/TABLER-LICENSE
           $hash = (Get-FileHash dist/rsblox.exe -Algorithm SHA256).Hash.ToLowerInvariant()

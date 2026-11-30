@@ -39,6 +39,8 @@ Windows／Android 建置 [46232589302](https://github.com/BunProject/rsblox/acti
 - [ ] 以已授權帳號驗證 biography／Display Name 真實儲存、過濾／PIN／冷卻／節流拒絕及原生畫面；username、ProfilePlatform bio 分支與編輯器其餘政策仍未完成。
 - [ ] 以已授權測試帳號及對象驗證上述真實寫入、服務拒絕、資料刷新與帳號切換。測試 session／回應生命週期測試不是登入後端到端證據。
 - [ ] Follow／Unfollow 的實際使用者 IXP 條件與操作、Report 原版流程、其他平台／實驗變體。
+- [x] 桌面 Profile Report 接上原版 legacy `GenericWebPage` 對應網址，以獨立 private WebView 承接目前登入 session；站內 Back／Escape 保留 Profile／捲動，帳號切換／登出／離開頁面釋放檢舉頁，載入失敗可重試且不開外部瀏覽器。
+- [ ] Android Report／revamp overlay 與平台實驗分支；WebView 實機操作依使用者要求留待其裝置驗證，不再追加自動化 WebView 測試。
 - [ ] 納入實際 CurrentlyWearing／Experiences／ProfileBackground 等資料；缺席元件與隱私限制不改成假內容或「空資料成功」。
 - [x] 依實際 `componentOrdering` 顯示已支援的 header／About／CurrentlyWearing／Experiences；缺席元件不產生標題、空資料訊息或空白區塊。
 - [x] 以原版 catalog items/details 讀取 Asset／Bundle 商品資料，套用原版售價／下架／ID 排序與真實縮圖；匿名 POST 使用實測必要的一次 CSRF 換票，保留驗證挑戰與 HTTPS 邊界。

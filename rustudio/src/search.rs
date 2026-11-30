@@ -76,6 +76,9 @@ pub(crate) struct Suggestions {
 
 
 impl Suggestions {
+    #[cfg(not(target_os = "android"))]
+    pub fn is_open(&self) -> bool { self.open }
+
     pub fn close(&mut self) {
         *self = Self::default();
     }
