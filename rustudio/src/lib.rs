@@ -221,6 +221,10 @@ impl ClientApp {
         self.profile.sync_session(self.account.session.clone());
         for profile in &mut self.profile_history { profile.sync_session(self.account.session.clone()); }
         self.profile.poll(ctx);
+        if self.profile.take_alias_change() {
+            let user = self.profile.user_id().unwrap();
+            for profile in &mut self.profile_history { profile.invalidate_names(user); }
+        }
     }
 
     fn search_query(&self) -> &str {

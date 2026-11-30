@@ -38,6 +38,8 @@ Windows／Android 建置 [46232589302](https://github.com/BunProject/rsblox/acti
 - [x] 接上 Display Name 站內編輯：原版 3–20 Unicode 字元計數與 500ms 驗證、實際 Users validate GET／display-names PATCH；只在 accepted result 後更新名稱，保留失敗輸入，忽略舊字串／舊頁面／舊帳號回應。名稱快取不替換 session，帳號／Avatar 顯示共用更新而不重設草稿。
 - [x] 桌面 Username 入口讀取實際 auth price／free-change 與 economy balance；不足時顯示實際差額，足夠才進原版 account-info `?changeusername` private embedded route，不收集密碼或開外部替代頁。Back／Escape 返回後驗證 WebView cookie 仍屬同帳號，才承接輪替 session 與實際名稱；關閉本身不算成功。
 - [x] 同一 session 的已接受名稱 metadata 同步目前／歷史中的本人 Profile，不清除商品層級、捲動、計數或 Avatar 草稿；請求名稱快照避免較晚的舊 Header 覆蓋新名稱，保留 username-role／服務自訂 primaryName，明確刷新後仍採新服務值。
+- [x] 接上服務提供的 EditAlias → 原生 Customize name 對話框：實際 user-profile names POST／contacts SetUserTag POST，20 Unicode 字元與清空、唯讀取成功後才可儲存；Moderated／未知狀態不冒充成功，連線失敗保留可重試草稿，Cancel／Escape 不寫入，儲存中禁止重複提交／重新整理／關閉。
+- [ ] 以已授權帳號驗證私人暱稱的讀取、儲存／清空、過濾、權限與更新後 primaryName 政策；控制項測試不算登入後端到端。
 - [ ] Username 原版 hybrid Close／Success 自動完成事件、Android 入口與已授權帳號的實際儲存／權限／Cookie 輪替；不追加 WebView 操作或實機測試，依使用者要求交由其裝置驗證。
 - [ ] 以已授權帳號驗證 biography／Display Name 真實儲存、過濾／PIN／冷卻／節流拒絕及原生畫面；username、ProfilePlatform bio 分支與編輯器其餘政策仍未完成。
 - [ ] 以已授權測試帳號及對象驗證上述真實寫入、服務拒絕、資料刷新與帳號切換。測試 session／回應生命週期測試不是登入後端到端證據。

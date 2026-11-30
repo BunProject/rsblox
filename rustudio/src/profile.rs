@@ -57,7 +57,7 @@ struct ActionButton { #[serde(rename = "type")] action: ProfileAction }
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
 enum ProfileAction {
     AddFriend, AcceptFriendRequest, IgnoreFriendRequest, Unfriend, Block, Unblock,
-    PendingFriendRequest, CannotAddFriend, EditAvatar, EditProfile, Report, Chat,
+    PendingFriendRequest, CannotAddFriend, EditAvatar, EditProfile, EditAlias, Report, Chat,
     Follow, Unfollow,
     #[serde(other)] Other,
 }
@@ -75,6 +75,7 @@ impl ProfileAction {
             Self::EditAvatar => "Edit Avatar",
             Self::EditProfile => "Edit Profile",
             Self::Report => "Report",
+            Self::EditAlias => "Customize name",
             Self::Chat => "Chat",
             Self::Follow | Self::Unfollow | Self::Other => return None,
         })
@@ -82,7 +83,7 @@ impl ProfileAction {
 
     fn enabled(self) -> bool {
         matches!(self, Self::AddFriend | Self::AcceptFriendRequest | Self::IgnoreFriendRequest
-            | Self::Unfriend | Self::Block | Self::Unblock | Self::EditAvatar | Self::EditProfile) || (self == Self::Report && cfg!(not(target_os = "android")))
+            | Self::Unfriend | Self::Block | Self::Unblock | Self::EditAvatar | Self::EditProfile | Self::EditAlias) || (self == Self::Report && cfg!(not(target_os = "android")))
     }
 
     fn notice(self) -> &'static str {
@@ -122,6 +123,41 @@ struct About {
     social_links: Option<HashMap<String, SocialLink>>,
     name_history: Option<Vec<String>>,
     join_date_time: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct AliasNames { alias: Option<String>, display_name: Option<String> }
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct AliasProfiles { profile_details: Vec<AliasProfile> }
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct AliasProfile { user_id: u64, names: AliasNames }
+
+impl AliasProfiles {
+    fn for_user(self, user: u64) -> Result<AliasNames> {
+        self.profile_details.into_iter().find(|profile| profile.user_id == user)
+            .map(|profile| profile.names).ok_or_else(|| "Profile names are unavailable. Try again.".into())
+    }
+}
+
+#[derive(Deserialize)]
+struct AliasReply { status: AliasStatus }
+
+#[derive(Deserialize)]
+enum AliasStatus { Success, Moderated, #[serde(other)] Other }
+
+impl AliasReply {
+    fn accepted(self) -> Result<()> {
+        match self.status {
+            AliasStatus::Success => Ok(()),
+            AliasStatus::Moderated => Err("This nickname isn't allowed. Try a different nickname.".into()),
+            AliasStatus::Other => Err("Roblox did not accept this nickname. Try again.".into()),
+        }
+    }
 }
 
 #[derive(Deserialize)]
@@ -363,6 +399,8 @@ enum Event {
     BioSaved(u64, u64, Result<String>),
     NameValidated(u64, u64, u64, Result<()>),
     NameSaved(u64, u64, Result<String>),
+    AliasNames(u64, u64, Result<AliasNames>),
+    AliasSaved(u64, u64, Result<AliasReply>),
     #[cfg(not(target_os = "android"))]
     UsernameAccess(u64, u64, Result<u64>),
     #[cfg(not(target_os = "android"))]
@@ -393,6 +431,9 @@ pub(crate) struct Profile {
     action_notice: Option<String>,
     action_error: Option<String>,
     editor: ProfileEditor,
+    alias_open: bool,
+    alias_names: Option<AliasNames>,
+    alias_changed: bool,
     account_generation: u64,
     component_ordering: Vec<Component>,
     sections: Components,
@@ -450,6 +491,7 @@ impl Profile {
             body_loading: false, body_error: None,
             writing: None, confirm: None, action_notice: None, action_error: None,
             editor: ProfileEditor::default(),
+            alias_open: false, alias_names: None, alias_changed: false,
             component_ordering: Vec::new(), sections: Components::default(), wearing: Wearing::default(),
             item: None, item_history: Vec::new(), item_revision: 0, item_visit: 0, item_loading: false, item_error: None,
             item_favorites: HashMap::new(),
@@ -491,6 +533,11 @@ impl Profile {
     }
 
     pub fn user_id(&self) -> Option<u64> { self.user }
+    pub fn take_alias_change(&mut self) -> bool { std::mem::take(&mut self.alias_changed) }
+
+    pub fn invalidate_names(&mut self, user: u64) {
+        if self.user == Some(user) { self.header_requested = false; }
+    }
     pub fn is_drilldown(&self) -> bool { self.tab != Tab::About }
 
     pub fn scroll_id(&self) -> egui::Id {
@@ -520,6 +567,9 @@ impl Profile {
         self.action_notice = None;
         self.action_error = None;
         self.editor = ProfileEditor::default();
+        self.alias_open = false;
+        self.alias_names = None;
+        self.alias_changed = false;
         self.request_names = self.session.as_ref().map(|session| session.names());
         self.item_favorites.clear();
         self.component_ordering.clear();
@@ -629,7 +679,7 @@ impl Profile {
 
     fn load_header(&mut self, ctx: &egui::Context) {
         let Some(user) = self.user else { return; };
-        if self.offline || self.header_loading { return; }
+        if self.offline || self.header_loading || self.editor.saving || self.writing.is_some() || self.item_favorites.values().any(|favorite| favorite.writing) { return; }
         self.clear_platform();
         self.header_requested = true;
         self.header_loading = true;
@@ -655,6 +705,15 @@ impl Profile {
     }
 
     pub fn close_dialog(&mut self) -> bool {
+        if self.alias_open {
+            if self.editor.saving { return true; }
+            self.alias_open = false;
+            self.alias_names = None;
+            self.editor.generation += 1;
+            self.editor.loading = false;
+            self.editor.name_draft.clear();
+            return true;
+        }
         if self.editor.username_shortfall.take().is_some() { return true; }
         self.confirm.take().is_some()
     }
@@ -682,6 +741,7 @@ impl Profile {
             self.load_bio(ctx);
             return None;
         }
+        if action == ProfileAction::EditAlias { self.load_alias(ctx); return None; }
         if action == ProfileAction::Block { self.confirm = Some(action); return None; }
         self.mutate(ctx, action);
         None
@@ -692,6 +752,7 @@ impl Profile {
         let mut selected = None;
         let enabled = !self.offline && self.writing.is_none();
         let can_edit = self.session.as_ref().is_none_or(|session| Some(session.profile.id) == self.user);
+        let can_alias = self.session.as_ref().is_none_or(|session| Some(session.profile.id) != self.user);
         ui.horizontal_wrapped(|ui| {
             for button in actions.buttons {
                 let Some(label) = button.action.label() else { continue; };
@@ -699,7 +760,7 @@ impl Profile {
                     ProfileAction::AddFriend | ProfileAction::AcceptFriendRequest => egui::Button::new(RichText::new(label).color(style::TEXT)).fill(style::BLUE),
                     _ => egui::Button::new(label),
                 };
-                if ui.add_enabled(enabled && button.action.enabled() && (button.action != ProfileAction::EditProfile || can_edit), control.min_size(Vec2::new(120.0, 36.0))).clicked() {
+                if ui.add_enabled(enabled && button.action.enabled() && (button.action != ProfileAction::EditProfile || can_edit) && (button.action != ProfileAction::EditAlias || can_alias), control.min_size(Vec2::new(120.0, 36.0))).clicked() {
                     selected = Some(button.action);
                 }
             }
@@ -715,7 +776,7 @@ impl Profile {
                     for (index, group) in groups.iter().enumerate() {
                         if index > 0 { ui.separator(); }
                         for action in group {
-                            if ui.add_enabled(enabled && action.enabled() && (*action != ProfileAction::EditProfile || can_edit), egui::Button::new(action.label().unwrap())).clicked() {
+                            if ui.add_enabled(enabled && action.enabled() && (*action != ProfileAction::EditProfile || can_edit) && (*action != ProfileAction::EditAlias || can_alias), egui::Button::new(action.label().unwrap())).clicked() {
                                 selected = Some(*action);
                                 ui.close();
                             }
@@ -726,6 +787,65 @@ impl Profile {
             if self.writing.is_some() { ui.spinner(); }
         });
         selected.and_then(|action| self.select_action(ui.ctx(), action))
+    }
+
+    fn load_alias(&mut self, ctx: &egui::Context) {
+        self.alias_open = true;
+        self.alias_names = None;
+        self.editor = ProfileEditor { generation: self.editor.generation + 1, ..Default::default() };
+        if self.offline { return; }
+        self.editor.loading = true;
+        let (tx, ctx, generation, session, user) = (self.tx.clone(), ctx.clone(), self.account_generation, self.session.clone().unwrap(), self.user.unwrap());
+        let editor_generation = self.editor.generation;
+        std::thread::spawn(move || {
+            let url = "https://apis.roblox.com/user-profile-api/v1/user/profiles/get-profiles";
+            let result = session.post(url, &serde_json::json!({"UserIds":[user],"Fields":["names.alias","names.displayName"]}))
+                .and_then(|reply| crate::diagnostics::decode::<AliasProfiles>(reply, url))
+                .and_then(|profiles| profiles.for_user(user));
+            let _ = tx.send(Event::AliasNames(generation, editor_generation, result));
+            ctx.request_repaint();
+        });
+    }
+
+    fn save_alias(&mut self, ctx: &egui::Context) {
+        self.editor.saving = true;
+        self.editor.name_error = None;
+        let (tx, ctx, session, generation, editor_generation, user, name) = (self.tx.clone(), ctx.clone(), self.session.clone().unwrap(), self.account_generation, self.editor.generation, self.user.unwrap(), self.editor.name_draft.clone());
+        std::thread::spawn(move || {
+            let url = "https://contacts.roblox.com/v1/user/tag";
+            let result = session.post(url, &serde_json::json!({"targetUserId":user,"userTag":name}))
+                .and_then(|reply| crate::diagnostics::decode::<AliasReply>(reply, url));
+            let _ = tx.send(Event::AliasSaved(generation, editor_generation, result));
+            ctx.request_repaint();
+        });
+    }
+
+    fn show_alias(&mut self, ctx: &egui::Context) {
+        if !self.alias_open { return; }
+        egui::Modal::new(self.scroll_namespace.with("alias")).show(ctx, |ui| {
+            ui.set_width((ctx.content_rect().width() - 64.0).clamp(200.0, 400.0));
+            ui.label(style::bold("Customize name", 24.0));
+            if let Some(name) = self.alias_names.as_ref().and_then(|names| names.display_name.as_deref()) {
+                ui.label(format!("Set a nickname for {name}."));
+            }
+            ui.label("This nickname is only visible to you.");
+            if self.editor.loading { ui.spinner(); }
+            if let Some(error) = &self.editor.name_error { ui.colored_label(ui.visuals().error_fg_color, error); }
+            if self.alias_names.is_none() && !self.editor.loading
+                && ui.add_enabled(!self.offline, egui::Button::new("Retry names")).clicked() { self.load_alias(ctx); }
+            ui.add_enabled_ui(self.alias_names.is_some() && !self.editor.saving, |ui| {
+                let input = ui.add(egui::TextEdit::singleline(&mut self.editor.name_draft).id(self.scroll_namespace.with("alias-input")).hint_text("Nickname").char_limit(20).desired_width(f32::INFINITY));
+                if input.changed() { self.editor.name_error = None; self.editor.name_valid = true; }
+                ui.label(format!("{}/20", self.editor.name_draft.chars().count()));
+                if ui.button("Clear").clicked() { self.editor.name_draft.clear(); self.editor.name_error = None; self.editor.name_valid = true; }
+            });
+            ui.add_space(16.0);
+            ui.horizontal(|ui| {
+                if ui.add_enabled(!self.editor.saving, egui::Button::new("Cancel")).clicked() { self.close_dialog(); }
+                if ui.add_enabled(!self.offline && self.alias_names.is_some() && !self.editor.saving && self.editor.name_valid, egui::Button::new("Save").fill(style::BLUE)).clicked() { self.save_alias(ctx); }
+                if self.editor.saving { ui.spinner(); }
+            });
+        });
     }
 
     fn load_bio(&mut self, ctx: &egui::Context) {
@@ -1134,6 +1254,37 @@ impl Profile {
                     self.editor.name_validating = false;
                     self.editor.name_valid = result.is_ok();
                     self.editor.name_error = result.err();
+                }
+                Event::AliasNames(generation, editor_generation, result) => {
+                    if generation != self.account_generation || editor_generation != self.editor.generation || !self.alias_open { continue; }
+                    self.editor.loading = false;
+                    match result {
+                        Ok(names) => {
+                            self.editor.name_draft = names.alias.clone().unwrap_or_default();
+                            self.alias_names = Some(names);
+                            self.editor.name_valid = true;
+                        }
+                        Err(error) => self.editor.name_error = Some(error),
+                    }
+                }
+                Event::AliasSaved(generation, editor_generation, result) => {
+                    if generation != self.account_generation || editor_generation != self.editor.generation || !self.alias_open { continue; }
+                    self.editor.saving = false;
+                    let result = result.and_then(|reply| {
+                        self.editor.name_valid = matches!(reply.status, AliasStatus::Success);
+                        reply.accepted()
+                    });
+                    match result {
+                        Ok(()) => {
+                            self.alias_open = false;
+                            self.alias_names = None;
+                            self.editor.name_draft.clear();
+                            self.load_header(ctx);
+                            self.alias_changed = true;
+                            self.action_notice = Some("Nickname updated.".into());
+                        }
+                        Err(error) => self.editor.name_error = Some(error),
+                    }
                 }
                 Event::NameSaved(generation, editor_generation, result) => {
                     if generation != self.account_generation || editor_generation != self.editor.generation { continue; }
@@ -1728,6 +1879,7 @@ impl Profile {
             }
             ui.add_space(24.0);
         }
+        self.show_alias(ui.ctx());
         self.show_confirmation(ui.ctx());
         action
     }
@@ -1803,6 +1955,144 @@ mod tests {
         let session = RobloxSession::validate_at("profile-test-session", &address).unwrap();
         server.join().unwrap();
         session
+    }
+
+    #[test]
+    fn alias_names_and_moderation_follow_the_actual_service_contract() {
+        let profiles: AliasProfiles = serde_json::from_slice(include_bytes!("../tests/fixtures/profile-names.json")).unwrap();
+        let names = profiles.for_user(1).unwrap();
+        assert!(names.alias.is_none());
+        assert_eq!(names.display_name.as_deref(), Some("Roblox"));
+        let profiles: AliasProfiles = serde_json::from_slice(include_bytes!("../tests/fixtures/profile-names.json")).unwrap();
+        assert!(profiles.for_user(7).is_err());
+        for (status, accepted) in [("Success", true), ("Moderated", false), ("Unknown", false)] {
+            let reply: AliasReply = serde_json::from_value(serde_json::json!({"status":status})).unwrap();
+            assert_eq!(reply.accepted().is_ok(), accepted);
+        }
+        assert!(serde_json::from_str::<AliasReply>("{}").is_err());
+    }
+
+    #[test]
+    fn alias_dialog_retains_unicode_input_rejection_and_main_scroll() {
+        let session = test_session();
+        for theme in [egui::Theme::Dark, egui::Theme::Light] {
+            for width in [480.0, 700.0, 1440.0] {
+                let ctx = egui::Context::default();
+                crate::style::install(&ctx);
+                ctx.set_theme(theme);
+                let mut profile = Profile::new(true);
+                profile.open(&ctx, 1);
+                profile.sync_session(Some(session.clone()));
+                profile.header_requested = true;
+                profile.header = Some(header(Some(true)));
+                let scroll = profile.scroll_id();
+                assert!(profile.select_action(&ctx, ProfileAction::EditAlias).is_none());
+                let generation = profile.account_generation;
+                let editor_generation = profile.editor.generation;
+                profile.tx.send(Event::AliasNames(generation, editor_generation, Err("Names unavailable".into()))).unwrap();
+                profile.poll(&ctx);
+                assert!(profile.alias_names.is_none());
+                assert_eq!(profile.editor.name_error.as_deref(), Some("Names unavailable"));
+                profile.load_alias(&ctx);
+                let editor_generation = profile.editor.generation;
+                profile.tx.send(Event::AliasNames(generation, editor_generation, Ok(AliasNames { alias: Some("小龍🐉".into()), display_name: Some("Roblox".into()) }))).unwrap();
+                profile.poll(&ctx);
+                assert!(profile.alias_open && profile.alias_names.is_some());
+                profile_frame(&mut profile, &ctx, width, Vec::new());
+                click_profile(&mut profile, &ctx, width, "小龍🐉");
+                profile_frame(&mut profile, &ctx, width, vec![egui::Event::Text("界".repeat(30))]);
+                assert_eq!(profile.editor.name_draft.chars().count(), 20);
+                let draft = profile.editor.name_draft.clone();
+                profile.editor.saving = true;
+                profile.offline = false;
+                click_profile(&mut profile, &ctx, width, "Save");
+                click_profile(&mut profile, &ctx, width, "Clear");
+                click_profile(&mut profile, &ctx, width, "Cancel");
+                assert!(profile.close_dialog());
+                assert!(profile.alias_open);
+                assert_eq!(profile.editor.name_draft, draft);
+                profile.load_header(&ctx);
+                assert_eq!(profile.account_generation, generation);
+                profile.tx.send(Event::AliasSaved(generation, editor_generation, Err("Connection failed".into()))).unwrap();
+                profile.poll(&ctx);
+                assert!(profile.alias_open && profile.editor.name_valid && !profile.editor.saving);
+                assert_eq!(profile.editor.name_draft, draft);
+                profile.tx.send(Event::AliasSaved(generation, editor_generation, Ok(AliasReply { status: AliasStatus::Moderated }))).unwrap();
+                profile.poll(&ctx);
+                assert!(!profile.editor.name_valid);
+                assert_eq!(profile.editor.name_draft, draft);
+                assert!(profile.action_notice.is_none());
+                click_profile(&mut profile, &ctx, width, "Save");
+                assert!(!profile.editor.saving);
+                click_profile(&mut profile, &ctx, width, "Clear");
+                assert!(profile.editor.name_draft.is_empty() && profile.editor.name_valid);
+                click_profile(&mut profile, &ctx, width, "Cancel");
+                assert!(!profile.alias_open);
+                assert_eq!(profile.scroll_id(), scroll);
+                profile.tx.send(Event::AliasNames(generation, editor_generation, Ok(AliasNames { alias: Some("Late".into()), display_name: None }))).unwrap();
+                profile.poll(&ctx);
+                assert!(profile.alias_names.is_none());
+            }
+        }
+    }
+
+    #[test]
+    fn accepted_alias_refreshes_matching_history_without_replacing_the_account() {
+        let ctx = egui::Context::default();
+        let session = test_session();
+        let mut app = crate::ClientApp::new(&ctx, crate::LaunchOptions { offline: true, ..Default::default() });
+        app.account.session = Some(session.clone());
+        app.open_profile(&ctx, 1);
+        app.poll(&ctx);
+        app.profile.header_requested = true;
+        app.profile.header = Some(header(Some(true)));
+        let parent_scroll = app.profile.scroll_id();
+        app.open_profile(&ctx, 2);
+        app.poll(&ctx);
+        app.profile.header_requested = true;
+        app.open_profile(&ctx, 1);
+        app.poll(&ctx);
+        app.profile.header_requested = true;
+        app.profile.load_alias(&ctx);
+        let generation = app.profile.account_generation;
+        let editor_generation = app.profile.editor.generation;
+        app.profile.tx.send(Event::AliasSaved(generation, editor_generation, Ok(AliasReply { status: AliasStatus::Success }))).unwrap();
+        app.poll(&ctx);
+        assert!(!app.profile.alias_open);
+        assert_eq!(app.profile.action_notice.as_deref(), Some("Nickname updated."));
+        let parent = &mut app.profile_history[0];
+        parent.item_favorites.insert((ItemType::Asset, 607702162), ItemFavorite { writing: true, ..Default::default() });
+        parent.offline = false;
+        let parent_generation = parent.account_generation;
+        parent.load_header(&ctx);
+        assert_eq!(parent.account_generation, parent_generation);
+        assert!(parent.item_favorites[&(ItemType::Asset, 607702162)].writing);
+        parent.offline = true;
+        assert!(!app.profile_history[0].header_requested);
+        assert!(app.profile_history[1].header_requested);
+        assert_eq!(app.profile_history[0].scroll_id(), parent_scroll);
+        assert_eq!(session.username(), "test");
+        assert_eq!(session.display_name(), "Test");
+        app.profile.load_alias(&ctx);
+        let editor_generation = app.profile.editor.generation;
+        app.account.session = None;
+        app.poll(&ctx);
+        app.profile.tx.send(Event::AliasSaved(generation, editor_generation, Ok(AliasReply { status: AliasStatus::Success }))).unwrap();
+        app.poll(&ctx);
+        assert!(!app.profile.alias_open && app.profile.action_notice.is_none());
+        assert!(!app.profile.take_alias_change());
+        let mut guest = Profile::new(true);
+        guest.open(&ctx, 1);
+        assert!(matches!(guest.select_action(&ctx, ProfileAction::EditAlias), Some(Action::Login)));
+        crate::style::install(&ctx);
+        guest.sync_session(Some(session));
+        guest.user = Some(7);
+        guest.header_requested = true;
+        guest.offline = false;
+        guest.component_ordering = vec![Component::Actions];
+        guest.sections.actions = Some(ProfileActions { buttons: vec![ActionButton { action: ProfileAction::EditAlias }], contextual: ContextualActions::Flat(Vec::new()) });
+        click_profile(&mut guest, &ctx, 700.0, "Customize name");
+        assert!(!guest.alias_open);
     }
 
     #[test]
