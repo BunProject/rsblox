@@ -11,10 +11,12 @@ Saved credentials use the system keyring service **`rsblox`**, account **`roblox
 The authenticated transport:
 
 - Sends credentials only to Roblox HTTPS hosts on port 443, without redirects.
-- Handles CSRF challenges for POST and PATCH and replacement session cookies.
+- Handles CSRF challenges for POST, PATCH and DELETE and replacement session cookies.
 - Does not include cookie/token values or arbitrary server response bodies in errors or Debug output.
 - Uses zeroizing buffers for held session values and clears the advanced input when the dialog closes.
 - Rejects requests after local logout; stale worker events cannot replace the current account/editor state.
+
+Desktop Profile Report and Username use separate private embedded contexts, not an existing browser profile. Credentials are transferred only after the private context is established. On return from Username, the app reads that context's cookie for the trusted Roblox site and validates the account ID before adopting a renewed session; it rejects a different account and never treats closing the page as a completed change. Shared name metadata updates do not replace the session or Avatar drafts. Original hybrid automatic completion and authenticated/device verification remain pending; return with native Back/Escape. Password entry, if requested, belongs to Roblox's page, not a native rsblox input.
 
 **Log Out** is local to this app: it disables its session and removes the keyring entry, not Roblox's server-side session. It does not log out a separate browser. An already transmitted request cannot be withdrawn by closing a dialog or logging out.
 

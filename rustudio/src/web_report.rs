@@ -1,9 +1,14 @@
 use std::sync::{Arc, atomic::{AtomicBool, Ordering}};
 use crate::account::{Result, RobloxSession};
 
-pub(crate) struct Report {
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Purpose { Report(u64), Username }
+
+pub(crate) struct ProfileBrowser {
     pub session: Arc<RobloxSession>,
-    user: u64,
+    pub purpose: Purpose,
+    address: String,
+    title: &'static str,
     view: Option<wry::WebView>,
     bounds: Option<egui::Rect>,
     presentation: Option<(egui::Rect, bool)>,
@@ -26,11 +31,24 @@ pub(crate) fn pump() {
     if gtk::is_initialized_main_thread() { gtk::main_iteration_do(false); }
 }
 
-impl Report {
-    pub fn new(user: u64, session: Arc<RobloxSession>) -> Self {
+impl ProfileBrowser {
+    pub fn new(purpose: Purpose, session: Arc<RobloxSession>) -> Self {
         let (failure_tx, failure_rx) = std::sync::mpsc::channel();
-        Self { session, user, view: None, bounds: None, presentation: None,
+        let (title, address) = match purpose {
+            Purpose::Report(user) => ("Report", format!("https://www.roblox.com/abusereport/userprofile?id={user}")),
+            Purpose::Username => ("Username", "https://www.roblox.com/my/account#!/info?changeusername".to_owned()),
+        };
+        Self { session, purpose, address, title, view: None, bounds: None, presentation: None,
             loading: Arc::new(AtomicBool::new(true)), close: Arc::new(AtomicBool::new(false)), error: None, failure_tx, failure_rx }
+    }
+
+    pub fn session_cookie(&self) -> Result<zeroize::Zeroizing<String>> {
+        self.view.as_ref().ok_or("Could not read the embedded page's sign-in session.")?
+            .cookies_for_url("https://www.roblox.com")
+            .map_err(|_| "Could not read the embedded page's sign-in session.")?
+            .into_iter().find(|cookie| cookie.name() == ".ROBLOSECURITY")
+            .map(|cookie| zeroize::Zeroizing::new(cookie.value().to_owned()))
+            .ok_or_else(|| "The embedded page is no longer signed in. Log in again and retry.".into())
     }
 
     pub fn closed(&self) -> bool { self.close.load(Ordering::SeqCst) }
@@ -39,7 +57,7 @@ impl Report {
         let mut back = false;
         ui.horizontal(|ui| {
             back = ui.button("‹ Back").clicked();
-            ui.label(crate::style::bold("Report", 24.0));
+            ui.label(crate::style::bold(self.title, 24.0));
             if self.loading.load(Ordering::SeqCst) && self.error.is_none() { ui.spinner(); }
         });
         if let Some(error) = &self.error {
@@ -178,8 +196,7 @@ impl Report {
             .domain(".roblox.com").path("/").secure(true).http_only(true)
             .same_site(wry::cookie::SameSite::Lax).build();
         view.set_cookie(&cookie).map_err(|_| "Could not sign in to the embedded page.")?;
-        view.load_url(&format!("https://www.roblox.com/abusereport/userprofile?id={}", self.user))
-            .map_err(|_| "Could not load the report page.")?;
+        view.load_url(&self.address).map_err(|_| "Could not load the embedded page.")?;
         Ok(view)
     }
 
@@ -193,7 +210,7 @@ impl Report {
 
     pub fn update(&mut self, frame: &eframe::Frame, ctx: &egui::Context, visible: bool) {
         if self.failure_rx.try_recv().is_ok() {
-            self.error = Some("Could not load the report page. Check your connection and try again.".into());
+            self.error = Some("Could not load the embedded page. Check your connection and try again.".into());
             self.loading.store(false, Ordering::SeqCst);
             self.view = None;
             self.presentation = None;

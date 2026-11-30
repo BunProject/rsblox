@@ -36,6 +36,8 @@ Windows／Android 建置 [46232589302](https://github.com/BunProject/rsblox/acti
 - [x] 未登入操作開啟既有登入視窗；Block 先確認，Cancel／Escape 不寫入且不離開 Profile；Pending／CannotAddFriend 保持停用，自己的 Avatar 入口不重複且保留各分頁導覽。
 - [x] 接上自己帳號的 Edit Profile → About 編輯 → Save／返回：使用原版 Users GET／description POST，保留失敗草稿，成功後重取 Profile；訪客導向登入、其他帳號無編輯權，舊帳號／舊編輯頁回應不會覆蓋新狀態。
 - [x] 接上 Display Name 站內編輯：原版 3–20 Unicode 字元計數與 500ms 驗證、實際 Users validate GET／display-names PATCH；只在 accepted result 後更新名稱，保留失敗輸入，忽略舊字串／舊頁面／舊帳號回應。名稱快取不替換 session，帳號／Avatar 顯示共用更新而不重設草稿。
+- [x] 桌面 Username 入口讀取實際 auth price／free-change 與 economy balance；不足時顯示實際差額，足夠才進原版 account-info `?changeusername` private embedded route，不收集密碼或開外部替代頁。Back／Escape 返回後驗證 WebView cookie 仍屬同帳號，才承接輪替 session 與實際名稱；關閉本身不算成功。
+- [ ] Username 原版 hybrid Close／Success 自動完成事件、Android 入口與已授權帳號的實際儲存／權限／Cookie 輪替；不追加 WebView 操作或實機測試，依使用者要求交由其裝置驗證。
 - [ ] 以已授權帳號驗證 biography／Display Name 真實儲存、過濾／PIN／冷卻／節流拒絕及原生畫面；username、ProfilePlatform bio 分支與編輯器其餘政策仍未完成。
 - [ ] 以已授權測試帳號及對象驗證上述真實寫入、服務拒絕、資料刷新與帳號切換。測試 session／回應生命週期測試不是登入後端到端證據。
 - [ ] Follow／Unfollow 的實際使用者 IXP 條件與操作、Report 原版流程、其他平台／實驗變體。

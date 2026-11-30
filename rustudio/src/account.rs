@@ -64,7 +64,7 @@ fn trusted_url(url: &str) -> bool {
 
 pub(crate) struct RobloxSession {
     pub profile: Profile,
-    display_name: Mutex<Option<String>>,
+    names: Mutex<Option<Profile>>,
     cookie: Mutex<Zeroizing<String>>,
     csrf: Mutex<Option<String>>,
     agent: ureq::Agent,
@@ -86,7 +86,7 @@ impl RobloxSession {
     pub(crate) fn validate_at(raw: &str, url: &str) -> Result<Arc<Self>> {
         let session = Self {
             profile: Profile { id: 0, name: String::new(), display_name: String::new() },
-            display_name: Mutex::new(None),
+            names: Mutex::new(None),
             cookie: Mutex::new(normalize_cookie(raw)?),
             csrf: Mutex::new(None),
             agent: agent(),
@@ -102,15 +102,33 @@ impl RobloxSession {
     }
 
     pub fn display(&self) -> String {
-        Profile { display_name: self.display_name(), ..self.profile.clone() }.display()
+        self.names.lock().unwrap().as_ref().unwrap_or(&self.profile).display()
     }
 
     pub fn display_name(&self) -> String {
-        self.display_name.lock().unwrap().clone().unwrap_or_else(|| self.profile.display_name.clone())
+        self.names.lock().unwrap().as_ref().unwrap_or(&self.profile).display_name.clone()
+    }
+
+    pub fn username(&self) -> String {
+        self.names.lock().unwrap().as_ref().unwrap_or(&self.profile).name.clone()
     }
 
     pub fn set_display_name(&self, name: &str) {
-        *self.display_name.lock().unwrap() = Some(name.to_owned());
+        self.names.lock().unwrap().get_or_insert_with(|| self.profile.clone()).display_name = name.to_owned();
+    }
+
+    pub fn set_names(&self, profile: Profile) {
+        *self.names.lock().unwrap() = Some(profile);
+    }
+
+    #[cfg(not(target_os = "android"))]
+    pub fn resume_web_session(&self, cookie: &str) -> Result<Profile> {
+        let checked = Self::validate(cookie)?;
+        if checked.profile.id != self.profile.id {
+            return Err("The embedded page is signed in to a different account. Close it and try again.".into());
+        }
+        self.rotate(checked.web_cookie())?;
+        Ok(checked.profile.clone())
     }
 
     #[cfg(not(target_os = "android"))]
@@ -135,8 +153,7 @@ impl RobloxSession {
         self.remember.store(false, Ordering::SeqCst);
     }
 
-    fn rotate(&self, value: &str) -> Result<()> {
-        let fresh = normalize_cookie(value)?;
+    fn rotate(&self, fresh: Zeroizing<String>) -> Result<()> {
         let _lock = STORAGE.lock().unwrap();
         if !self.active.load(Ordering::SeqCst) {
             return Ok(());
@@ -207,7 +224,7 @@ impl RobloxSession {
             for value in response.headers().get_all("set-cookie") {
                 let Ok(value) = value.to_str() else { continue };
                 let Some(raw) = value.trim().strip_prefix(".ROBLOSECURITY=") else { continue };
-                self.rotate(raw.split(';').next().unwrap_or_default())?;
+                self.rotate(normalize_cookie(raw.split(';').next().unwrap_or_default())?)?;
             }
             if challenge {
                 return Err("Roblox requires additional verification. Complete it on roblox.com, then retry this action.".into());

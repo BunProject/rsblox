@@ -67,6 +67,8 @@ enum Page {
     DevicePreferences,
     #[cfg(not(target_os = "android"))]
     Report,
+    #[cfg(not(target_os = "android"))]
+    Username,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -110,7 +112,7 @@ pub struct ClientApp {
     log_export: Option<Receiver<account::Result<String>>>,
     log_status: Option<String>,
     #[cfg(not(target_os = "android"))]
-    web_report: Option<web_report::Report>,
+    web_report: Option<web_report::ProfileBrowser>,
 }
 
 impl ClientApp {
@@ -227,7 +229,7 @@ impl ClientApp {
 
     fn open_profile(&mut self, ctx: &egui::Context, user: u64) {
         #[cfg(not(target_os = "android"))]
-        self.close_report();
+        self.close_report(ctx);
         match self.page {
             Page::Profile | Page::PublicAvatar => {
                 if self.profile.user_id() != Some(user) || self.profile.is_drilldown() {
@@ -245,9 +247,13 @@ impl ClientApp {
     }
 
     #[cfg(not(target_os = "android"))]
-    fn close_report(&mut self) {
-        self.web_report = None;
-        if self.page == Page::Report { self.page = Page::Profile; }
+    fn close_report(&mut self, ctx: &egui::Context) {
+        if let Some(browser) = self.web_report.take()
+            && browser.purpose == web_report::Purpose::Username
+            && self.account.session.as_ref().is_some_and(|session| std::sync::Arc::ptr_eq(session, &browser.session)) {
+            self.profile.resume_username(ctx, browser.session_cookie());
+        }
+        if matches!(self.page, Page::Report | Page::Username) { self.page = Page::Profile; }
     }
 
     fn back_profile(&mut self) {
@@ -322,7 +328,7 @@ impl ClientApp {
             if self.dialog.is_none() && !self.account.open && !closed_profile_dialog {
                 match self.page {
                     #[cfg(not(target_os = "android"))]
-                    Page::Report => self.close_report(),
+                    Page::Report | Page::Username => self.close_report(&ctx),
                     Page::Experience => self.page = self.detail_return,
                     Page::Profile => self.back_profile(),
                     Page::PublicAvatar => self.page = Page::Profile,
@@ -363,8 +369,8 @@ impl ClientApp {
             .frame(egui::Frame::new().fill(style::colors(ui.ctx()).background).inner_margin(match self.page { Page::More | Page::About | Page::SafetySupport | Page::AppInformation | Page::Settings | Page::DevicePreferences => egui::Margin::ZERO, _ => egui::Margin::symmetric(32, 22) }))
             .show(ui, |ui| {
                 #[cfg(not(target_os = "android"))]
-                if self.page == Page::Report {
-                    if self.web_report.as_mut().unwrap().show(ui) { self.close_report(); }
+                if matches!(self.page, Page::Report | Page::Username) {
+                    if self.web_report.as_mut().unwrap().show(ui) { self.close_report(ui.ctx()); }
                     return;
                 }
                 let detail = (self.page == Page::Experience).then(|| self.details.game.as_ref().map(|game| game.universe_id)).flatten();
@@ -378,9 +384,9 @@ impl ClientApp {
         self.show_dialog(&ctx);
         self.account.show(&ctx, self.options.offline);
         #[cfg(not(target_os = "android"))]
-        if self.web_report.as_ref().is_some_and(|report| self.page != Page::Report || report.closed()
+        if self.web_report.as_ref().is_some_and(|report| !matches!(self.page, Page::Report | Page::Username) || report.closed()
             || !self.account.session.as_ref().is_some_and(|session| std::sync::Arc::ptr_eq(session, &report.session))) {
-            self.close_report();
+            self.close_report(&ctx);
         }
         if let Some(user) = self.connections.profile_request.take() { self.open_profile(&ctx, user); }
     }
@@ -458,7 +464,7 @@ impl ClientApp {
                 ui.horizontal_centered(|ui| {
                     let narrow = ui.available_width() < 700.0;
                     let label = self.account.session.as_ref()
-                        .map(|session| session.profile.name.chars().take(match narrow { true => 8, false => 16 }).collect::<String>())
+                        .map(|session| session.username().chars().take(match narrow { true => 8, false => 16 }).collect::<String>())
                         .unwrap_or_else(|| "Log In".into());
                     let account_width = ui.painter().layout_no_wrap(label.clone(), FontId::new(14.0, egui::FontFamily::Name("bold".into())), style::colors(ui.ctx()).text).size().x + 28.0;
                     let reserved = account_width.max(84.0) + match narrow { true => 16.0, false => 166.0 };
@@ -568,7 +574,12 @@ impl ClientApp {
                 #[cfg(not(target_os = "android"))]
                 Some(profile::Action::Report(user)) => {
                     self.go(Page::Report);
-                    self.web_report = Some(web_report::Report::new(user, self.account.session.as_ref().unwrap().clone()));
+                    self.web_report = Some(web_report::ProfileBrowser::new(web_report::Purpose::Report(user), self.account.session.as_ref().unwrap().clone()));
+                }
+                #[cfg(not(target_os = "android"))]
+                Some(profile::Action::Username) => {
+                    self.go(Page::Username);
+                    self.web_report = Some(web_report::ProfileBrowser::new(web_report::Purpose::Username, self.account.session.as_ref().unwrap().clone()));
                 }
                 Some(profile::Action::Avatar(user)) => {
                     if self.account.session.as_ref().is_some_and(|session| session.profile.id == user) {
@@ -607,6 +618,8 @@ impl ClientApp {
                 Page::All => self.collection.as_ref().and_then(|id| self.feed().collections.iter().find(|collection| collection.id == *id)).map(|collection| collection.title.as_str()).unwrap_or("Experiences"),
                 #[cfg(not(target_os = "android"))]
                 Page::Report => "Report",
+                #[cfg(not(target_os = "android"))]
+                Page::Username => "Username",
                 Page::Avatar | Page::PublicAvatar => "Avatar", Page::Connections => "Connections", Page::Profile => "Profile", Page::Experience => "Experience", Page::More => "More", Page::About => "About", Page::SafetySupport => "Help & Safety", Page::AppInformation => "App Information", Page::Settings => "Settings", Page::DevicePreferences => "Device Preferences",
             },
         };
@@ -891,7 +904,7 @@ impl eframe::App for ClientApp {
         self.render(ui);
         #[cfg(not(target_os = "android"))]
         if let Some(report) = &mut self.web_report {
-            let visible = self.page == Page::Report && !self.account.open && !self.search_suggestions.is_open() && self.dialog.is_none() && !egui::Popup::is_any_open(ui.ctx());
+            let visible = matches!(self.page, Page::Report | Page::Username) && !self.account.open && !self.search_suggestions.is_open() && self.dialog.is_none() && !egui::Popup::is_any_open(ui.ctx());
             report.update(frame, ui.ctx(), visible);
         }
         #[cfg(not(target_os = "android"))]

@@ -326,12 +326,21 @@ struct ProfileEditor {
     name_validating: bool,
     name_valid: bool,
     name_error: Option<String>,
+    username_loading: bool,
+    username_error: Option<String>,
+    username_shortfall: Option<u64>,
+    #[cfg(not(target_os = "android"))]
+    username_ready: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 enum Tab { About, AboutDetails, EditProfile, EditBio, EditDisplayName, Creations, People(SocialList), Item(ItemType, u64) }
 
-pub(crate) enum Action { Back, Avatar(u64), Experience(u64), Profile(u64), Login, #[cfg(not(target_os = "android"))] Report(u64) }
+pub(crate) enum Action {
+    Back, Avatar(u64), Experience(u64), Profile(u64), Login,
+    #[cfg(not(target_os = "android"))] Report(u64),
+    #[cfg(not(target_os = "android"))] Username,
+}
 
 enum Event {
     Identity(Result<Identity>),
@@ -342,6 +351,10 @@ enum Event {
     BioSaved(u64, u64, Result<String>),
     NameValidated(u64, u64, u64, Result<()>),
     NameSaved(u64, u64, Result<String>),
+    #[cfg(not(target_os = "android"))]
+    UsernameAccess(u64, u64, Result<u64>),
+    #[cfg(not(target_os = "android"))]
+    UsernameResumed(u64, u64, Result<rustudio_account::Profile>),
     Wearing(u64, Result<Vec<Item>>),
     Item(u64, Result<Box<Item>>),
     ItemFavorite(u64, (ItemType, u64), Result<bool>),
@@ -553,7 +566,15 @@ impl Profile {
                     self.item_visit = visit;
                 }
             }
-            Tab::EditProfile => self.tab = Tab::About,
+            Tab::EditProfile => {
+                self.tab = Tab::About;
+                self.editor.generation += 1;
+                self.editor.username_loading = false;
+                self.editor.username_shortfall = None;
+                self.editor.loading = false;
+                #[cfg(not(target_os = "android"))]
+                { self.editor.username_ready = false; }
+            }
             Tab::People(_) => self.tab = self.social_return,
             Tab::Creations | Tab::AboutDetails => self.tab = Tab::About,
             _ => return false,
@@ -600,7 +621,10 @@ impl Profile {
         });
     }
 
-    pub fn close_dialog(&mut self) -> bool { self.confirm.take().is_some() }
+    pub fn close_dialog(&mut self) -> bool {
+        if self.editor.username_shortfall.take().is_some() { return true; }
+        self.confirm.take().is_some()
+    }
 
     fn mutate(&mut self, ctx: &egui::Context, action: ProfileAction) {
         let session = self.session.clone().unwrap();
@@ -678,7 +702,10 @@ impl Profile {
         let (tx, ctx, generation, session) = (self.tx.clone(), ctx.clone(), self.account_generation, self.session.clone().unwrap());
         let editor_generation = self.editor.generation;
         std::thread::spawn(move || {
-            let result = session.get::<Identity>(&format!("https://users.roblox.com/v1/users/{}", session.profile.id));
+            let result = session.get::<Identity>(&format!("https://users.roblox.com/v1/users/{}", session.profile.id)).and_then(|identity| {
+                if identity.id != session.profile.id { return Err("Roblox returned a different account's profile.".into()); }
+                Ok(identity)
+            });
             let _ = tx.send(Event::Bio(generation, editor_generation, result));
             ctx.request_repaint();
         });
@@ -742,6 +769,46 @@ impl Profile {
         });
     }
 
+    #[cfg(not(target_os = "android"))]
+    fn load_username_access(&mut self, ctx: &egui::Context) {
+        if self.offline || self.editor.username_loading { return; }
+        self.editor.username_loading = true;
+        self.action_notice = None;
+        self.editor.username_error = None;
+        self.editor.username_shortfall = None;
+        self.editor.username_ready = false;
+        let (tx, ctx, session, generation, editor_generation) = (self.tx.clone(), ctx.clone(), self.session.clone().unwrap(), self.account_generation, self.editor.generation);
+        std::thread::spawn(move || {
+            #[derive(Deserialize)]
+            #[serde(rename_all = "camelCase")]
+            struct Price { price_in_robux: Option<u64>, is_free_username_change: bool }
+            #[derive(Deserialize)]
+            struct Balance { robux: u64 }
+            let result = (|| {
+                let price: Price = session.get("https://auth.roblox.com/v1/username/change/price")?;
+                if price.is_free_username_change { return Ok(0); }
+                let price = price.price_in_robux.ok_or("Roblox did not provide a username change price.")?;
+                let balance: Balance = session.get(&format!("https://economy.roblox.com/v1/users/{}/currency", session.profile.id))?;
+                Ok(price.saturating_sub(balance.robux))
+            })();
+            let _ = tx.send(Event::UsernameAccess(generation, editor_generation, result));
+            ctx.request_repaint();
+        });
+    }
+
+    #[cfg(not(target_os = "android"))]
+    pub fn resume_username(&mut self, ctx: &egui::Context, cookie: Result<zeroize::Zeroizing<String>>) {
+        self.editor.generation += 1;
+        self.editor.username_loading = true;
+        self.editor.username_error = None;
+        let (tx, ctx, session, generation, editor_generation) = (self.tx.clone(), ctx.clone(), self.session.clone().unwrap(), self.account_generation, self.editor.generation);
+        std::thread::spawn(move || {
+            let result = cookie.and_then(|cookie| session.resume_web_session(&cookie));
+            let _ = tx.send(Event::UsernameResumed(generation, editor_generation, result));
+            ctx.request_repaint();
+        });
+    }
+
     fn show_editor(&mut self, ui: &mut egui::Ui) {
         ui.set_max_width(640.0);
         ui.label(style::bold(match self.tab {
@@ -762,11 +829,20 @@ impl Profile {
         }
         if let Some(error) = &self.editor.error { ui.colored_label(ui.visuals().error_fg_color, error); }
         if self.tab == Tab::EditProfile {
-            let names = self.header.as_ref().map(|header| (&header.names.primary_name, &header.names.username))
-                .or_else(|| self.identity.as_ref().map(|identity| (&identity.display_name, &identity.name)));
+            if let Some(error) = &self.editor.username_error { ui.colored_label(ui.visuals().error_fg_color, error); }
+            if self.editor.username_loading { ui.spinner(); }
+            #[cfg(not(target_os = "android"))]
+            if let Some(shortfall) = self.editor.username_shortfall {
+                let modal = egui::Modal::new(ui.id().with("username-funds")).show(ui.ctx(), |ui| {
+                    ui.label(style::bold("Insufficient Funds", 24.0));
+                    ui.label(format!("You need {shortfall} more Robux to change your username."));
+                    if ui.button("OK").clicked() { ui.close(); }
+                });
+                if modal.should_close() { self.editor.username_shortfall = None; }
+            }
             ui.horizontal(|ui| {
                 ui.label("Display Name");
-                if ui.add_enabled(!self.editor.loading, egui::Button::new(self.session.as_ref().unwrap().display_name())).clicked() {
+                if ui.add_enabled(!self.editor.loading && !self.editor.username_loading, egui::Button::new(self.session.as_ref().unwrap().display_name())).clicked() {
                     self.editor.name_draft = self.session.as_ref().unwrap().display_name();
                     self.editor.name_revision += 1;
                     self.editor.name_due = None;
@@ -778,9 +854,13 @@ impl Profile {
             });
             ui.horizontal(|ui| {
                 ui.label("Username");
-                ui.add_enabled(false, egui::Button::new(names.map_or("—", |names| names.1)));
+                let response = ui.add_enabled(!self.offline && !self.editor.loading && !self.editor.username_loading && cfg!(not(target_os = "android")), egui::Button::new(self.session.as_ref().unwrap().username()));
+                #[cfg(not(target_os = "android"))]
+                if response.clicked() { self.load_username_access(ui.ctx()); }
+                #[cfg(target_os = "android")]
+                let _ = response;
             });
-            if ui.add_enabled(self.editor.bio.is_some(), egui::Button::new("About")).clicked() {
+            if ui.add_enabled(self.editor.bio.is_some() && !self.editor.username_loading, egui::Button::new("About")).clicked() {
                 self.editor.draft.clone_from(self.editor.bio.as_ref().unwrap());
                 self.editor.error = None;
                 self.tab = Tab::EditBio;
@@ -993,7 +1073,9 @@ impl Profile {
                     self.editor.loading = false;
                     match result {
                         Ok(identity) => {
-                            self.session.as_ref().unwrap().set_display_name(&identity.display_name);
+                            self.session.as_ref().unwrap().set_names(rustudio_account::Profile {
+                                id: identity.id, name: identity.name, display_name: identity.display_name,
+                            });
                             self.editor.bio = Some(identity.description);
                         }
                         Err(error) => self.editor.error = Some(error),
@@ -1038,6 +1120,43 @@ impl Profile {
                             self.action_notice = Some("Display name updated.".into());
                         }
                         Err(error) => self.editor.name_error = Some(error),
+                    }
+                }
+                #[cfg(not(target_os = "android"))]
+                Event::UsernameAccess(generation, editor_generation, result) => {
+                    if generation != self.account_generation || editor_generation != self.editor.generation || self.tab != Tab::EditProfile { continue; }
+                    self.editor.username_loading = false;
+                    match result {
+                        Ok(0) => self.editor.username_ready = true,
+                        Ok(shortfall) => self.editor.username_shortfall = Some(shortfall),
+                        Err(error) => self.editor.username_error = Some(error),
+                    }
+                }
+                #[cfg(not(target_os = "android"))]
+                Event::UsernameResumed(generation, editor_generation, result) => {
+                    if generation != self.account_generation || editor_generation != self.editor.generation { continue; }
+                    self.editor.username_loading = false;
+                    match result {
+                        Ok(names) => {
+                            let changed = self.session.as_ref().unwrap().username() != names.name;
+                            if let Some(identity) = &mut self.identity {
+                                identity.name.clone_from(&names.name);
+                                identity.display_name.clone_from(&names.display_name);
+                            }
+                            if let Some(header) = &mut self.header {
+                                header.names.username.clone_from(&names.name);
+                                header.names.primary_name.clone_from(&names.display_name);
+                            }
+                            self.session.as_ref().unwrap().set_names(names);
+                            if self.tab == Tab::EditProfile {
+                                let editor = std::mem::take(&mut self.editor);
+                                self.load_header(ctx);
+                                self.editor = editor;
+                                self.tab = Tab::EditProfile;
+                            }
+                            if changed { self.action_notice = Some("Username updated.".into()); }
+                        }
+                        Err(error) => self.editor.username_error = Some(error),
                     }
                 }
                 Event::Mutation(generation, action, result) => {
@@ -1524,7 +1643,15 @@ impl Profile {
         if self.identity.as_ref().is_some_and(|identity| identity.is_banned) {
             return self.show_header(ui, session).or(action);
         }
-        if matches!(self.tab, Tab::EditProfile | Tab::EditBio | Tab::EditDisplayName) { self.show_editor(ui); return action; }
+        if matches!(self.tab, Tab::EditProfile | Tab::EditBio | Tab::EditDisplayName) {
+            self.show_editor(ui);
+            #[cfg(not(target_os = "android"))]
+            if self.tab == Tab::EditProfile && self.editor.username_ready && action.is_none() {
+                self.editor.username_ready = false;
+                return Some(Action::Username);
+            }
+            return action;
+        }
         if self.tab == Tab::AboutDetails {
             if self.sections.about.is_some() { self.show_about(ui); }
             if !self.header_loading && !self.body_loading && self.sections.about.is_none() { ui.label("About information is unavailable."); }
@@ -1643,6 +1770,89 @@ mod tests {
         let session = RobloxSession::validate_at("profile-test-session", &address).unwrap();
         server.join().unwrap();
         session
+    }
+
+    #[test]
+    #[cfg(not(target_os = "android"))]
+    fn username_access_requires_a_current_editor_and_keeps_errors_and_shortfall_truthful() {
+        for width in [480.0, 700.0, 1440.0] {
+            for theme in [egui::ThemePreference::Dark, egui::ThemePreference::Light] {
+                let ctx = egui::Context::default();
+                crate::style::install(&ctx);
+                ctx.set_theme(theme);
+                let mut profile = Profile::new(true);
+                profile.open(&ctx, 7);
+                profile.sync_session(Some(test_session()));
+                profile.select_action(&ctx, ProfileAction::EditProfile);
+                let generation = profile.account_generation;
+                let editor_generation = profile.editor.generation;
+                profile.editor.username_loading = true;
+                profile.tx.send(Event::UsernameAccess(generation, editor_generation, Err("Price unavailable".into()))).unwrap();
+                profile.poll(&ctx);
+                assert!(!profile.editor.username_loading && !profile.editor.username_ready);
+                assert_eq!(profile.editor.username_error.as_deref(), Some("Price unavailable"));
+                assert!(profile_frame(&mut profile, &ctx, width, Vec::new()).0.is_none());
+                profile.editor.username_error = None;
+                profile.tx.send(Event::UsernameAccess(generation, editor_generation, Ok(750))).unwrap();
+                profile.poll(&ctx);
+                assert_eq!(profile.editor.username_shortfall, Some(750));
+                assert!(profile_frame(&mut profile, &ctx, width, Vec::new()).0.is_none());
+                assert!(profile.close_dialog());
+                assert!(profile.editor.username_shortfall.is_none());
+                profile.tx.send(Event::UsernameAccess(generation, editor_generation, Ok(0))).unwrap();
+                profile.poll(&ctx);
+                assert!(matches!(profile_frame(&mut profile, &ctx, width, Vec::new()).0, Some(Action::Username)));
+                assert!(profile_frame(&mut profile, &ctx, width, Vec::new()).0.is_none());
+                assert!(profile.action_notice.is_none());
+                assert!(profile.close_drilldown());
+                profile.tx.send(Event::UsernameAccess(generation, editor_generation, Ok(0))).unwrap();
+                profile.poll(&ctx);
+                assert!(!profile.editor.username_ready);
+                assert_eq!(profile.tab, Tab::About);
+            }
+        }
+    }
+
+    #[test]
+    #[cfg(not(target_os = "android"))]
+    fn username_metadata_changes_only_after_a_current_account_result_and_preserves_the_session() {
+        let ctx = egui::Context::default();
+        crate::style::install(&ctx);
+        let session = test_session();
+        let mut profile = Profile::new(true);
+        profile.open(&ctx, 7);
+        profile.sync_session(Some(session.clone()));
+        profile.select_action(&ctx, ProfileAction::EditProfile);
+        profile.editor.bio = Some("Kept biography".into());
+        let generation = profile.account_generation;
+        let editor_generation = profile.editor.generation;
+        profile.tx.send(Event::UsernameResumed(generation, editor_generation, Err("Session validation failed".into()))).unwrap();
+        profile.poll(&ctx);
+        assert_eq!(session.username(), "test");
+        assert!(profile.action_notice.is_none());
+        assert_eq!(profile.editor.username_error.as_deref(), Some("Session validation failed"));
+        profile.editor.username_error = None;
+        profile.tx.send(Event::UsernameResumed(generation, editor_generation, Ok(session.profile.clone()))).unwrap();
+        profile.poll(&ctx);
+        assert!(profile.action_notice.is_none());
+        profile.tx.send(Event::UsernameResumed(generation, editor_generation, Ok(rustudio_account::Profile {
+            id: 7, name: "ChangedUsername".into(), display_name: "Changed Display".into(),
+        }))).unwrap();
+        profile.poll(&ctx);
+        assert!(Arc::ptr_eq(&session, profile.session.as_ref().unwrap()));
+        assert_eq!(session.username(), "ChangedUsername");
+        assert_eq!(session.display(), "Changed Display (@ChangedUsername)");
+        assert_eq!(profile.editor.bio.as_deref(), Some("Kept biography"));
+        assert_eq!(profile.tab, Tab::EditProfile);
+        assert_eq!(profile.action_notice.as_deref(), Some("Username updated."));
+        profile.sync_session(Some(test_session()));
+        profile.tx.send(Event::UsernameAccess(generation, editor_generation, Ok(0))).unwrap();
+        profile.tx.send(Event::UsernameResumed(generation, editor_generation, Ok(rustudio_account::Profile {
+            id: 7, name: "LateUsername".into(), display_name: "Late display".into(),
+        }))).unwrap();
+        profile.poll(&ctx);
+        assert_eq!(profile.session.as_ref().unwrap().username(), "test");
+        assert!(!profile.editor.username_ready && profile.action_notice.is_none());
     }
 
     #[test]

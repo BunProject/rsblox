@@ -32,13 +32,13 @@ cargo build --locked --release --target x86_64-pc-windows-msvc --bin rsblox
 
 The executable uses the bundled MIT font fallback when no optional Roblox fonts are installed. It does not require a separate Rust runtime or a `rsblox.dll` file. If the MSVC runtime is not already installed, install Microsoft's current Visual C++ x64 Redistributable.
 
-Profile's embedded Report page additionally requires the current Microsoft Edge WebView2 runtime. Missing or older runtimes produce an in-app error; rsblox does not fall back to a persistent browser context or an external browser. The Windows package includes `WEBVIEW-LICENSES.txt`; it does not bundle the WebView2 runtime.
+Profile's embedded Report and Username pages additionally require the current Microsoft Edge WebView2 runtime. Missing or older runtimes produce an in-app error; rsblox does not fall back to a persistent browser context or an external browser. The Windows package includes `WEBVIEW-LICENSES.txt`; it does not bundle the WebView2 runtime.
 
 To use the original fonts with a relocated Windows build, run `python tools/prepare_assets.py --download-reference --output C:\Apps\rsblox\.rsblox\fonts` after putting `rsblox.exe` in `C:\Apps\rsblox`. `RSBLOX_FONT_DIR` overrides the executable-relative folder; development builds otherwise retain the source-checkout fallback. For native capture checks, run `./tools/check_windows_ui.ps1` and `./tools/check_windows_ui.ps1 -ReferenceFonts` in PowerShell 7. The latter downloads only the two pinned font packages, launches a copy of the EXE outside the checkout without a font environment override, and writes evidence beneath `target/windows-ui/reference-fonts/`.
 
 ## Linux desktop requirements
 
-Install `pkg-config libgtk-3-dev libwebkit2gtk-4.1-dev` before compiling on Ubuntu. The shell remains native egui/wgpu; Profile Report alone hosts a private WebKitGTK view. Child embedding currently requires an X11/XWayland window. A native Wayland handle returns a visible error rather than opening the account's page in an unrelated browser. No WebView testing is added to the device workflow; the user will verify this operation on their own devices.
+Install `pkg-config libgtk-3-dev libwebkit2gtk-4.1-dev` before compiling on Ubuntu. The shell remains native egui/wgpu; Profile Report and Username host private WebKitGTK views. Child embedding currently requires an X11/XWayland window. A native Wayland handle returns a visible error rather than opening the account's page in an unrelated browser. No WebView testing is added to the device workflow; the user will verify these operations on their own devices.
 
 ## Android locally
 
