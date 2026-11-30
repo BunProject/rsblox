@@ -1,5 +1,42 @@
 {
   "application": "rsblox",
+  "profileNavigationBuildVerification": {
+    "commit": "c9ea075f0d7e6f308bebc69219deca9d5107d7a3",
+    "run": "https://github.com/BunProject/rsblox/actions/runs/46412254575",
+    "ciConclusion": "success",
+    "packageSha256": {
+      "rsblox.exe": "1b92b445cca6ac0ceb26b175ae7db086724afab48197ab34a67be7dd9ce216e9",
+      "rsblox-android-arm64.apk": "2b9f665e469198c41f04f9016188b35d1845dc567cbebf438e029c497e3086b4"
+    },
+    "captureManifestSha256": {
+      "fallback": "feea0701c7c6816f145e4a03ace46f16b76f9610ced64ba570ebdad55f41a702",
+      "portable-reference": "efd6a265e6f3ec6098654bb82a96f550c692a2b2c2b0495af6c94353f3954f8c"
+    },
+    "fontManifestSha256": "f754ec66f0d322751a8b2a9a91085b0d3a4a30ae4bcf69eb32168a52ac9aeccb",
+    "checks": [
+      "22 PNG hashes, complete decoding, requested/declared dimensions and zero exit codes independently checked.",
+      "Six font hashes match pinned local reference bytes; font manifest/deployment/package provenance match.",
+      "Both package checksums/notices match; no loose TTF/OTF in either package or APK.",
+      "Windows PE is x64; WEBVIEW-LICENSES.txt and font preparation tool match source after newline normalization.",
+      "APK arm64 ELF load segments independently meet 16KB alignment.",
+      "APK v2 signature and ZIP alignment verify; manifest declares SDK28/target35, arm64 and landscape."
+    ],
+    "scope": "Build/startup/package evidence at c9ea075, including the accepted-name history, private nickname, Creations Refresh and nested return changes. Original/fallback source suites each pass110 tests with15 deliberately ignored live contracts. These startup captures do not exercise nickname writes, Creations Refresh, creator clicks, nested Back, authenticated operations, Windows input or Android device behavior. Separate native Linux guest navigation evidence is documented in UI-PARITY.md. No additional WebView operational/native/device tests were run. Full Profile and the four-destination objective remain incomplete.",
+    "reviewedWindowsProfiles": {
+      "loadedWearingOverviews": ["profile-public.png"],
+      "catalog429Overviews": [
+        "profile-public-narrow.png",
+        "profile-public-light.png",
+        "reference-fonts/profile-public.png",
+        "reference-fonts/profile-public-narrow.png",
+        "reference-fonts/profile-public-light.png"
+      ],
+      "signedOutFollowers": [
+        "profile-followers-signed-out.png",
+        "reference-fonts/profile-followers-signed-out.png"
+      ]
+    }
+  },
   "profileUsernameEntryBuildVerification": {
     "commit": "70b4e0a63f3a3f79539de74c0bf3177dbae791ae",
     "run": "https://github.com/BunProject/rsblox/actions/runs/46359750581",

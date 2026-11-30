@@ -89,6 +89,8 @@ Report 增量當時的 `dist/` 對應原始碼版40a7a73，包含先前的 biogr
 
 Username 入口版70b4e0a 的 CI46359750581 已成功；22張PNG尺寸／解碼／雜湊／退出碼、六字型、授權檔與無獨立字型、兩個安裝包均核對，`dist/`及checksum已更新至70b4e0a。八張檢查圖為一張成功穿戴主頁、五張catalog429主頁、兩張登入入口；`profileUsernameEntryBuildVerification`不代表Username或private browser操作、實際價格／寫入／Cookie輪替成功。後續名稱歷史同步修正尚不在這兩包內。
 
+最新可交付安裝包現已核對並更新至 c9ea075／[CI46412254575](https://github.com/BunProject/rsblox/actions/runs/46412254575)，包含其後的名稱歷史同步、私人暱稱、Creations Refresh 與巢狀返回修正；前述各增量的安裝包敘述為當時狀態。22張PNG解碼／尺寸／雜湊／退出碼、六字型與來源manifest、兩包checksum／授權／無獨立字型、Windows x64 PE、APK arm64 ELF 16KB／ZIP對齊／簽章及SDK28／target35／landscape均已獨立檢查。八張Profile／Followers圖為一張成功穿戴、五張catalog429、兩張登入入口，不能視為Windows互動或登入後操作；完整範圍記在`profileNavigationBuildVerification`。Profile及整體四頁目標仍未完成，沒有追加WebView操作／實機測試。
+
 名稱歷史回歸先重現父Profile仍顯示舊名，再驗證同一session的名稱快照同步、不重設導覽／計數、舊Header防倒退與明確刷新採用新服務值。原版／備用字型各103項通過、14項有意略過，三平台lint、Linux build、19項來源解析通過；沒有追加WebView操作／裝置測試，整體目標仍未完成。
 
 Creations 刷新修正的原版／備用字型各107項通過、15項有意略過；另行執行的真實公開作品 loader／egui Refresh contract 通過。三平台lint、Linux build、19項來源解析通過。原生Linux訪客實際 View All →1440px刷新→700px刷新→滑鼠滾輪→Escape回主內容已檢查六張圖，正常退出0；不代表登入後、Windows輸入或整體Profile完成。私人暱稱版940bcf9的CI46365421442與名稱歷史版a0b8f3a的CI46361775806已成功，但尚未獨立稽核其產物；已稽核的dist仍是70b4e0a。
