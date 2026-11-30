@@ -391,7 +391,7 @@ pub(crate) enum Action {
 }
 
 enum Event {
-    Identity(Result<Identity>),
+    Identity(u64, Option<rustudio_account::Profile>, Result<Box<Identity>>),
     Header(u64, Result<Box<Platform>>),
     Supplement(u64, Result<Box<Platform>>),
     Mutation(u64, ProfileAction, Result<()>),
@@ -410,9 +410,9 @@ enum Event {
     ItemFavorite(u64, (ItemType, u64), Result<bool>),
     Featured(u64, Result<Vec<catalog::Experience>>),
     ItemImages(u64, Result<Vec<(crate::avatar_api::ImageKey, egui::ColorImage)>>),
-    Portrait(Option<egui::ColorImage>),
+    Portrait(u64, Option<egui::ColorImage>),
     Creations(u64, bool, String, Result<CreationPage>),
-    People(u64, Result<PeoplePage>),
+    People(u64, bool, Result<PeoplePage>),
     PeopleImages(u64, Vec<(u64, egui::ColorImage)>),
 }
 
@@ -420,6 +420,7 @@ pub(crate) struct Profile {
     scroll_namespace: egui::Id,
     user: Option<u64>,
     identity: Option<Identity>,
+    identity_revision: u64,
     header: Option<Header>,
     header_loading: bool,
     header_requested: bool,
@@ -436,6 +437,9 @@ pub(crate) struct Profile {
     alias_changed: bool,
     account_generation: u64,
     component_ordering: Vec<Component>,
+    platform_refresh: bool,
+    platform_received: [Vec<Component>; 2],
+    platform_failed: bool,
     sections: Components,
     wearing: Wearing,
     item: Option<Item>,
@@ -470,6 +474,7 @@ pub(crate) struct Profile {
     request_names: Option<rustudio_account::Profile>,
     social_return: Tab,
     people_generation: u64,
+    people_visit: u64,
     people: Vec<Person>,
     people_cursor: Option<String>,
     people_loading: bool,
@@ -489,10 +494,12 @@ impl Profile {
             scroll_namespace: egui::Id::new(uuid::Uuid::new_v4()),
             user: None, identity: None, header: None, header_loading: false, header_requested: false,
             header_error: None, account_generation: 0, portrait: None,
+            identity_revision: 0,
             body_loading: false, body_error: None,
             writing: None, confirm: None, action_notice: None, action_error: None,
             editor: ProfileEditor::default(),
             alias_open: false, alias_names: None, alias_changed: false,
+            platform_refresh: false, platform_received: Default::default(), platform_failed: false,
             component_ordering: Vec::new(), sections: Components::default(), wearing: Wearing::default(),
             item: None, item_history: Vec::new(), item_revision: 0, item_visit: 0, item_loading: false, item_error: None,
             item_favorites: HashMap::new(),
@@ -504,6 +511,7 @@ impl Profile {
             creations_loading: false, creations_error: None, cursor: None,
             viewer_names: None, request_names: None,
             session: None, social_return: Tab::About, people_generation: 0, people: Vec::new(),
+            people_visit: 0,
             people_cursor: None, people_loading: false, people_requested: false, people_error: None,
             people_images_loading: 0, people_textures: HashMap::new(),
             tx, rx, offline,
@@ -513,18 +521,31 @@ impl Profile {
     pub fn open(&mut self, ctx: &egui::Context, user: u64) {
         *self = Self::new(self.offline);
         self.user = Some(user);
+        self.load_identity(ctx);
+    }
+
+    fn load_identity(&mut self, ctx: &egui::Context) {
         if self.offline { return; }
+        self.identity_revision += 1;
         self.loading = true;
         self.portrait_loading = true;
+        self.errors.clear();
+        let user = self.user.unwrap();
+        let names = self.session.as_ref().map(|session| session.names());
+        let revision = self.identity_revision;
         let (tx, context) = (self.tx.clone(), ctx.clone());
         std::thread::spawn(move || {
-            let _ = tx.send(Event::Identity(public_json(&format!("https://users.roblox.com/v1/users/{user}"))));
+            let result = public_json::<Identity>(&format!("https://users.roblox.com/v1/users/{user}")).and_then(|identity| {
+                if identity.id != user { return Err("Profile information is unavailable.".into()); }
+                Ok(Box::new(identity))
+            });
+            let _ = tx.send(Event::Identity(revision, names, result));
             context.request_repaint();
         });
         let (tx, ctx) = (self.tx.clone(), ctx.clone());
         std::thread::spawn(move || {
             let image = connections_api::headshots(&[user], 420).into_iter().next().map(|(_, image)| image);
-            let _ = tx.send(Event::Portrait(image));
+            let _ = tx.send(Event::Portrait(revision, image));
             ctx.request_repaint();
         });
     }
@@ -546,12 +567,13 @@ impl Profile {
     pub fn is_drilldown(&self) -> bool { self.tab != Tab::About }
 
     pub fn scroll_id(&self) -> egui::Id {
-        let generation = match self.tab { Tab::People(_) => self.people_generation, Tab::AboutDetails => self.about_visit, Tab::Item(..) => self.item_visit, _ => 0 };
+        let generation = match self.tab { Tab::People(_) => self.people_visit, Tab::AboutDetails => self.about_visit, Tab::Item(..) => self.item_visit, _ => 0 };
         self.scroll_namespace.with((self.tab, generation))
     }
 
     fn reset_people(&mut self) {
         self.people_generation += 1;
+        self.people_visit += 1;
         self.people.clear();
         self.people_cursor = None;
         self.people_loading = false;
@@ -563,6 +585,9 @@ impl Profile {
 
     fn clear_platform(&mut self) {
         self.account_generation += 1;
+        self.platform_refresh = false;
+        self.platform_received = Default::default();
+        self.platform_failed = false;
         self.header = None;
         self.header_error = None;
         self.body_loading = false;
@@ -666,7 +691,16 @@ impl Profile {
         true
     }
 
-    fn merge_platform(&mut self, mut platform: Platform) {
+    fn merge_platform(&mut self, mut platform: Platform, essential: bool) {
+        self.platform_received[usize::from(!essential)] = [
+            platform.components.header.as_ref().map(|_| Component::UserProfileHeader),
+            platform.components.about.as_ref().map(|_| Component::About),
+            platform.components.actions.as_ref().map(|_| Component::Actions),
+            platform.components.currently_wearing.as_ref().map(|_| Component::CurrentlyWearing),
+            platform.components.experiences.as_ref().map(|_| Component::Experiences),
+        ].into_iter().flatten().collect();
+        if platform.components.currently_wearing.is_some() { self.wearing.requested = false; }
+        if platform.components.experiences.is_some() { self.featured_requested = false; }
         if let Some(mut header) = platform.components.header.take() {
             if let (Some(previous), Some(current)) = (&self.request_names, &self.viewer_names)
                 && previous != current && self.user == Some(current.id) {
@@ -684,8 +718,24 @@ impl Profile {
 
     fn load_header(&mut self, ctx: &egui::Context) {
         let Some(user) = self.user else { return; };
-        if self.offline || self.header_loading || self.editor.saving || self.writing.is_some() || self.item_favorites.values().any(|favorite| favorite.writing) { return; }
-        self.clear_platform();
+        self.header_requested = false;
+        if self.offline || self.alias_open || self.header_loading || self.body_loading || self.editor.username_loading || self.editor.saving || self.writing.is_some() || self.item_favorites.values().any(|favorite| favorite.writing) { return; }
+        self.account_generation += 1;
+        self.platform_refresh = true;
+        self.platform_received = Default::default();
+        self.platform_failed = false;
+        self.header_error = None;
+        self.body_error = None;
+        self.action_notice = None;
+        self.action_error = None;
+        self.request_names = self.session.as_ref().map(|session| session.names());
+        self.wearing.loading = false;
+        self.wearing.requested = true;
+        self.featured_loading = false;
+        self.featured_requested = true;
+        self.item_images_loading = 0;
+        self.item_images_requested.retain(|key| self.item_images.contains_key(key));
+        self.item_favorites.retain(|_, favorite| !favorite.loading);
         self.header_requested = true;
         self.header_loading = true;
         self.body_loading = true;
@@ -700,6 +750,9 @@ impl Profile {
 
     fn retry_details(&mut self, ctx: &egui::Context) {
         let Some(user) = self.user else { return; };
+        if self.body_loading { return; }
+        self.platform_refresh = true;
+        self.platform_received[1].clear();
         self.body_loading = true;
         self.body_error = None;
         let (tx, ctx, generation, session) = (self.tx.clone(), ctx.clone(), self.account_generation, self.session.clone());
@@ -755,7 +808,7 @@ impl Profile {
     fn show_actions(&mut self, ui: &mut egui::Ui) -> Option<Action> {
         let actions = self.sections.actions.as_ref().unwrap().clone();
         let mut selected = None;
-        let enabled = !self.offline && self.writing.is_none();
+        let enabled = !self.offline && !self.header_loading && !self.body_loading && self.writing.is_none();
         let can_edit = self.session.as_ref().is_none_or(|session| Some(session.profile.id) == self.user);
         let can_alias = self.session.as_ref().is_none_or(|session| Some(session.profile.id) != self.user);
         ui.horizontal_wrapped(|ui| {
@@ -1151,16 +1204,21 @@ impl Profile {
         });
     }
 
-    fn load_people(&mut self, ctx: &egui::Context) {
+    fn load_people(&mut self, ctx: &egui::Context, refresh: bool) {
         let (Some(session), Some(user), Tab::People(list)) = (self.session.clone(), self.user, self.tab) else { return; };
         if self.offline || self.people_loading { return; }
+        if refresh {
+            self.people_generation += 1;
+            self.people_cursor = None;
+            self.people_images_loading = 0;
+        }
         self.people_loading = true;
         self.people_requested = true;
         self.people_error = None;
         let (tx, generation, cursor, ctx) = (self.tx.clone(), self.people_generation, self.people_cursor.clone(), ctx.clone());
         std::thread::spawn(move || {
             let result = connections_api::social_page(&session, user, list, cursor.as_deref());
-            let _ = tx.send(Event::People(generation, result));
+            let _ = tx.send(Event::People(generation, cursor.is_some(), result));
             ctx.request_repaint();
         });
     }
@@ -1189,7 +1247,6 @@ impl Profile {
     }
 
     pub fn poll(&mut self, ctx: &egui::Context) {
-        if !self.header_requested { self.load_header(ctx); }
         if !self.offline && self.tab == Tab::EditDisplayName && self.editor.name_due.is_some_and(|due| Instant::now() >= due) {
             self.editor.name_due = None;
             self.editor.name_validating = true;
@@ -1204,15 +1261,31 @@ impl Profile {
             });
         }
         self.poll_cached(ctx);
+        if !self.header_requested { self.load_header(ctx); }
     }
 
     pub fn poll_cached(&mut self, ctx: &egui::Context) {
         while let Ok(event) = self.rx.try_recv() {
             match event {
-                Event::Identity(result) => {
+                Event::Identity(revision, names, result) => {
+                    if revision != self.identity_revision { continue; }
                     self.loading = false;
                     match result {
-                        Ok(identity) => self.identity = Some(identity),
+                        Ok(identity) => {
+                            let mut identity = *identity;
+                            if let Some(current) = self.session.as_ref().map(|session| session.names())
+                                && self.user == Some(current.id) {
+                                if names.as_ref() != Some(&current) {
+                                    identity.name.clone_from(&current.name);
+                                    identity.display_name.clone_from(&current.display_name);
+                                }
+                                self.session.as_ref().unwrap().set_names(rustudio_account::Profile {
+                                    id: current.id, name: identity.name.clone(), display_name: identity.display_name.clone(),
+                                });
+                                self.sync_session(self.session.clone());
+                            }
+                            self.identity = Some(identity);
+                        }
                         Err(error) => self.errors.push(error),
                     }
                 }
@@ -1221,17 +1294,17 @@ impl Profile {
                     self.header_loading = false;
                     match result {
                         Ok(platform) => {
-                            self.merge_platform(*platform);
+                            self.merge_platform(*platform, true);
                             if self.header.is_none() { self.header_error = Some("Profile information is unavailable.".into()); }
                         }
-                        Err(error) => self.header_error = Some(error),
+                        Err(error) => { self.header_error = Some(error); self.platform_failed = true; }
                     }
                 }
                 Event::Supplement(generation, result) => {
                     if generation != self.account_generation { continue; }
                     self.body_loading = false;
                     match result {
-                        Ok(platform) => self.merge_platform(*platform),
+                        Ok(platform) => self.merge_platform(*platform, false),
                         Err(error) => self.body_error = Some(error),
                     }
                 }
@@ -1423,9 +1496,10 @@ impl Profile {
                         Err(error) => self.item_images_error = Some(error),
                     }
                 }
-                Event::Portrait(image) => {
+                Event::Portrait(revision, image) => {
+                    if revision != self.identity_revision { continue; }
                     self.portrait_loading = false;
-                    self.portrait = image.map(|image| ctx.load_texture("profile-portrait", image, Default::default()));
+                    if let Some(image) = image { self.portrait = Some(ctx.load_texture("profile-portrait", image, Default::default())); }
                 }
                 Event::Creations(generation, append, creator, result) => {
                     if generation != self.creations_generation { continue; }
@@ -1447,16 +1521,18 @@ impl Profile {
                         Err(error) => self.creations_error = Some(error),
                     }
                 }
-                Event::People(generation, result) => {
+                Event::People(generation, append, result) => {
                     if generation != self.people_generation { continue; }
                     self.people_loading = false;
                     match result {
                         Ok(page) => {
+                            if !append { self.people.clear(); }
+                            self.people_error = None;
                             self.people_cursor = page.next_page_cursor.filter(|cursor| !cursor.is_empty());
                             let mut ids = Vec::new();
                             for person in page.data {
                                 if self.people.iter().any(|existing| existing.id == person.id) { continue; }
-                                ids.push(person.id);
+                                if !self.people_textures.contains_key(&person.id) { ids.push(person.id); }
                                 self.people.push(person);
                             }
                             if !ids.is_empty() && !self.offline {
@@ -1480,6 +1556,26 @@ impl Profile {
                 }
             }
         }
+        if self.platform_refresh && !self.header_loading && !self.body_loading {
+            self.platform_refresh = false;
+            if !self.platform_failed && self.body_error.is_none() {
+                let received = self.platform_received.concat();
+                if !received.contains(&Component::UserProfileHeader) {
+                    self.header = None;
+                    self.header_error = Some("Profile information is unavailable.".into());
+                }
+                if !received.contains(&Component::About) { self.sections.about = None; }
+                if !received.contains(&Component::Actions) { self.sections.actions = None; }
+                if !received.contains(&Component::CurrentlyWearing) {
+                    self.sections.currently_wearing = None;
+                    self.wearing = Wearing::default();
+                }
+                if !received.contains(&Component::Experiences) {
+                    self.sections.experiences = None;
+                    self.featured = catalog::Feed::new(self.offline);
+                }
+            }
+        }
         self.creations.poll(ctx);
         self.featured.poll(ctx);
     }
@@ -1490,10 +1586,10 @@ impl Profile {
             ui.label(format!("Log in to view {}.", list.label().to_lowercase()));
             return ui.button("Log In").clicked().then_some(Action::Login);
         }
-        if !self.people_requested { self.load_people(ui.ctx()); }
+        if !self.people_requested { self.load_people(ui.ctx(), false); }
         if let Some(error) = &self.people_error {
             ui.colored_label(ui.visuals().error_fg_color, error);
-            if ui.add_enabled(!self.offline, egui::Button::new("Retry")).clicked() { self.load_people(ui.ctx()); }
+            if ui.add_enabled(!self.offline, egui::Button::new("Retry")).clicked() { self.load_people(ui.ctx(), false); }
         }
         let mut action = None;
         for person in &self.people {
@@ -1526,7 +1622,7 @@ impl Profile {
         }
         if self.people_cursor.is_some()
             && ui.add_enabled(!self.people_loading && !self.offline, egui::Button::new("Load more")).clicked() {
-            self.load_people(ui.ctx());
+            self.load_people(ui.ctx(), false);
         }
         action
     }
@@ -1547,7 +1643,6 @@ impl Profile {
             if let Some(portrait) = &self.portrait {
                 egui::Image::new(portrait).corner_radius((size / 2.0) as u8).paint_at(ui, rect);
             }
-            if self.portrait_loading { ui.spinner(); }
             ui.vertical(|ui| {
                 ui.horizontal_wrapped(|ui| {
                     ui.label(style::bold(display_name, 32.0));
@@ -1815,20 +1910,22 @@ impl Profile {
         let mut action = None;
         ui.horizontal(|ui| {
             if ui.add_enabled(!self.editor.saving, egui::Button::new("‹ Back")).clicked() { action = Some(Action::Back); }
-            if ui.add_enabled(!self.offline && !self.loading && !self.creations_loading && !self.item_loading && !self.item_favorites.values().any(|favorite| favorite.writing) && !self.editor.loading && !self.editor.saving && !matches!(self.tab, Tab::EditBio | Tab::EditDisplayName) && self.writing.is_none(), egui::Button::new("Refresh")).clicked() {
+            if ui.add_enabled(!self.offline && !self.loading && !self.portrait_loading && !self.header_loading && !self.body_loading && !self.people_loading && !self.editor.username_loading && !self.creations_loading && !self.item_loading && !self.item_favorites.values().any(|favorite| favorite.writing) && !self.editor.loading && !self.editor.saving && !matches!(self.tab, Tab::EditBio | Tab::EditDisplayName) && self.writing.is_none(), egui::Button::new("Refresh")).clicked() {
                 match self.tab {
                     Tab::EditProfile => self.load_bio(ui.ctx()),
                     Tab::Item(kind, id) => self.load_item(ui.ctx(), kind, id),
-                    Tab::People(_) => self.reset_people(),
+                    Tab::People(_) if self.session.is_none() => self.load_header(ui.ctx()),
+                    Tab::People(_) => self.load_people(ui.ctx(), true),
+                    Tab::About => { self.load_header(ui.ctx()); self.load_identity(ui.ctx()); }
                     Tab::AboutDetails => self.load_header(ui.ctx()),
                     Tab::Creations => self.load_creations(ui.ctx(), true),
-                    _ => if let Some(user) = self.user { self.open(ui.ctx(), user); },
+                    _ => {},
                 }
             }
+            if self.loading || self.portrait_loading || self.header_loading || self.body_loading { ui.spinner(); }
         });
         ui.add_space(20.0);
         if let Tab::Item(kind, id) = self.tab { return self.show_item(ui, kind, id).or(action); }
-        if self.loading || self.header_loading || self.body_loading { ui.spinner(); }
         if self.offline { ui.label("You're offline."); }
         for error in &self.errors { ui.colored_label(ui.visuals().error_fg_color, error); }
         if let Some(error) = &self.header_error {
@@ -1972,6 +2069,240 @@ mod tests {
         let session = RobloxSession::validate_at("profile-test-session", &address).unwrap();
         server.join().unwrap();
         session
+    }
+
+    #[test]
+    fn accepted_edits_defer_metadata_refresh_until_an_existing_favorite_write_finishes() {
+        let ctx = egui::Context::default();
+        let mut profile = Profile::new(true);
+        profile.open(&ctx, 7);
+        profile.sync_session(Some(test_session()));
+        profile.header_requested = true;
+        profile.tab = Tab::EditBio;
+        profile.editor.saving = true;
+        profile.item_favorites.insert((ItemType::Asset, 607702162), ItemFavorite { value: Some(false), loading: true, writing: true, error: None });
+        let generation = profile.account_generation;
+        profile.tx.send(Event::BioSaved(generation, profile.editor.generation, Ok("Accepted biography".into()))).unwrap();
+        profile.offline = false;
+        profile.poll(&ctx);
+        assert_eq!(profile.account_generation, generation);
+        assert!(!profile.header_requested && !profile.header_loading);
+        assert!(profile.item_favorites[&(ItemType::Asset, 607702162)].writing);
+        assert_eq!(profile.editor.bio.as_deref(), Some("Accepted biography"));
+        profile.tx.send(Event::ItemFavorite(generation, (ItemType::Asset, 607702162), Ok(true))).unwrap();
+        profile.poll(&ctx);
+        profile.offline = true;
+        assert!(profile.account_generation > generation && profile.header_requested && profile.header_loading);
+        assert_eq!(profile.item_favorites[&(ItemType::Asset, 607702162)].value, Some(true));
+        assert!(!profile.item_favorites[&(ItemType::Asset, 607702162)].writing);
+        assert_eq!(profile.editor.bio.as_deref(), Some("Accepted biography"));
+    }
+
+    #[test]
+    fn guest_social_refresh_updates_visible_metadata_without_requesting_a_private_list() {
+        let ctx = egui::Context::default();
+        crate::style::install(&ctx);
+        let mut profile = Profile::new(true);
+        profile.open(&ctx, 1);
+        profile.header_requested = true;
+        profile.header = Some(header(Some(false)));
+        profile.open_social(SocialList::Followers);
+        let scroll = profile.scroll_id();
+        profile.offline = false;
+        click_profile(&mut profile, &ctx, 700.0, "Refresh");
+        profile.offline = true;
+        assert!(profile.header_loading && profile.body_loading);
+        assert_eq!(profile.header.as_ref().unwrap().counts.followers_count, 24);
+        assert_eq!(profile.scroll_id(), scroll);
+        assert!(profile.tab == Tab::People(SocialList::Followers));
+        assert!(!profile.people_requested && !profile.people_loading && profile.people.is_empty());
+        let (_, output) = profile_frame(&mut profile, &ctx, 700.0, Vec::new());
+        assert!(output.shapes.iter().any(|shape| matches!(&shape.shape, egui::Shape::Text(text) if text.galley.text() == "Log In")));
+        assert!(!output.shapes.iter().any(|shape| matches!(&shape.shape, egui::Shape::Text(text) if text.galley.text() == "No followers yet.")));
+    }
+
+    #[test]
+    fn social_refresh_replaces_only_after_success_and_keeps_each_list_visit() {
+        for width in [480.0, 700.0, 1440.0] {
+            for (list, theme) in [
+                (SocialList::Connections, egui::ThemePreference::Dark), (SocialList::Connections, egui::ThemePreference::Light),
+                (SocialList::Followers, egui::ThemePreference::Dark), (SocialList::Followers, egui::ThemePreference::Light),
+                (SocialList::Following, egui::ThemePreference::Dark), (SocialList::Following, egui::ThemePreference::Light),
+            ] {
+                let ctx = egui::Context::default();
+                crate::style::install(&ctx);
+                ctx.set_theme(theme);
+                let mut profile = Profile::new(true);
+                profile.open(&ctx, 1);
+                profile.sync_session(Some(test_session()));
+                profile.header_requested = true;
+                profile.header = Some(header(Some(true)));
+                profile.open_social(list);
+                let person = |id| Person { id, name: format!("user{id}"), display_name: format!("Person {id}") };
+                profile.people = vec![person(42), person(8)];
+                profile.people_requested = true;
+                profile.people_cursor = Some("previous-page".into());
+                profile.people_textures.insert(42, ctx.load_texture("retained-person", egui::ColorImage::filled([1, 1], egui::Color32::BLUE), Default::default()));
+                let texture = profile.people_textures[&42].id();
+                let scroll = profile.scroll_id();
+                let old = profile.people_generation;
+                profile.offline = false;
+                click_profile(&mut profile, &ctx, width, "Refresh");
+                profile.offline = true;
+                let generation = profile.people_generation;
+                assert!(generation > old && profile.people_loading);
+                assert_eq!(profile.scroll_id(), scroll);
+                assert_eq!(profile.people.iter().map(|person| person.id).collect::<Vec<_>>(), [42, 8]);
+                assert_eq!(profile.people_textures[&42].id(), texture);
+                profile.tx.send(Event::People(old, true, Ok(PeoplePage { data: vec![person(99)], next_page_cursor: None }))).unwrap();
+                profile.tx.send(Event::PeopleImages(old, vec![(42, egui::ColorImage::filled([1, 1], egui::Color32::RED))])).unwrap();
+                profile.tx.send(Event::People(generation, false, Err("Refresh failed".into()))).unwrap();
+                profile.poll_cached(&ctx);
+                assert_eq!(profile.people_error.as_deref(), Some("Refresh failed"));
+                assert_eq!(profile.people.iter().map(|person| person.id).collect::<Vec<_>>(), [42, 8]);
+                assert_eq!(profile.people_textures[&42].id(), texture);
+                assert_eq!(profile.people_images_loading, 0);
+                profile.tx.send(Event::People(generation, false, Ok(PeoplePage { data: vec![person(19), person(42)], next_page_cursor: Some("next".into()) }))).unwrap();
+                profile.tx.send(Event::People(generation, true, Ok(PeoplePage { data: vec![person(42), person(77)], next_page_cursor: None }))).unwrap();
+                profile.poll_cached(&ctx);
+                assert_eq!(profile.people.iter().map(|person| person.id).collect::<Vec<_>>(), [19, 42, 77]);
+                assert!(profile.people_error.is_none());
+                assert_eq!(profile.scroll_id(), scroll);
+                profile.people_loading = true;
+                profile.offline = false;
+                click_profile(&mut profile, &ctx, width, "Refresh");
+                assert_eq!(profile.people_generation, generation);
+                profile.offline = true;
+                assert!(profile.close_drilldown());
+                profile.open_social(list);
+                assert_ne!(profile.scroll_id(), scroll);
+            }
+        }
+    }
+
+    #[test]
+    fn refreshed_identity_rejects_old_reads_and_does_not_revert_accepted_names() {
+        let ctx = egui::Context::default();
+        let session = test_session();
+        let mut profile = Profile::new(true);
+        profile.open(&ctx, 7);
+        profile.sync_session(Some(session.clone()));
+        profile.identity_revision = 2;
+        profile.loading = true;
+        profile.portrait_loading = true;
+        let previous = session.names();
+        session.set_display_name("Accepted name");
+        profile.tx.send(Event::Identity(1, Some(previous.clone()), Err("Old failure".into()))).unwrap();
+        profile.tx.send(Event::Portrait(1, None)).unwrap();
+        profile.poll_cached(&ctx);
+        assert!(profile.loading && profile.portrait_loading && profile.errors.is_empty());
+        profile.tx.send(Event::Identity(2, Some(previous), Ok(Box::new(Identity { id: 7, name: "test".into(), display_name: "Test".into(), ..identity() })))).unwrap();
+        profile.tx.send(Event::Portrait(2, Some(egui::ColorImage::filled([1, 1], egui::Color32::BLUE)))).unwrap();
+        profile.poll_cached(&ctx);
+        assert_eq!(session.display_name(), "Accepted name");
+        assert_eq!(profile.identity.as_ref().unwrap().display_name, "Accepted name");
+        let portrait = profile.portrait.as_ref().unwrap().id();
+        profile.tx.send(Event::Portrait(2, None)).unwrap();
+        profile.poll_cached(&ctx);
+        assert_eq!(profile.portrait.as_ref().unwrap().id(), portrait);
+        profile.tx.send(Event::Identity(2, Some(session.names()), Ok(Box::new(Identity { id: 7, name: "fresh_username".into(), display_name: "Fresh name".into(), ..identity() })))).unwrap();
+        profile.poll_cached(&ctx);
+        assert_eq!(session.display_name(), "Fresh name");
+        assert_eq!(session.username(), "fresh_username");
+        assert!(Arc::ptr_eq(profile.session.as_ref().unwrap(), &session));
+    }
+
+    #[test]
+    fn profile_refresh_retains_the_route_account_and_successful_content() {
+        for width in [480.0, 700.0, 1440.0] {
+            for (tab, theme) in [
+                (Tab::About, egui::ThemePreference::Dark), (Tab::About, egui::ThemePreference::Light),
+                (Tab::AboutDetails, egui::ThemePreference::Dark), (Tab::AboutDetails, egui::ThemePreference::Light),
+            ] {
+                let ctx = egui::Context::default();
+                crate::style::install(&ctx);
+                ctx.set_theme(theme);
+                let session = test_session();
+                let mut profile = Profile::new(true);
+                profile.open(&ctx, 1);
+                profile.sync_session(Some(session.clone()));
+                profile.identity = Some(identity());
+                profile.header = Some(header(Some(true)));
+                profile.header_requested = true;
+                profile.component_ordering = vec![Component::UserProfileHeader, Component::About, Component::CurrentlyWearing, Component::Experiences];
+                profile.sections.about = Some(serde_json::from_value(serde_json::json!({"description":"Retained biography"})).unwrap());
+                profile.sections.currently_wearing = Some(CurrentlyWearing { assets: Vec::new() });
+                profile.sections.experiences = Some(FeaturedExperiences { experiences: Vec::new() });
+                profile.sections.actions = Some(ProfileActions { buttons: vec![ActionButton { action: ProfileAction::AddFriend }], contextual: ContextualActions::Flat(Vec::new()) });
+                profile.component_ordering.insert(1, Component::Actions);
+                profile.wearing.items = catalog_fixture();
+                profile.wearing.requested = true;
+                profile.featured.games = catalog::test_experiences();
+                profile.featured_requested = true;
+                profile.item_favorites.insert((ItemType::Asset, 607702162), ItemFavorite { value: Some(true), ..Default::default() });
+                profile.tab = tab;
+                let scroll = profile.scroll_id();
+                let generation = profile.account_generation;
+                let games = profile.featured.games.len();
+                profile.offline = false;
+                click_profile(&mut profile, &ctx, width, "Refresh");
+                profile.offline = true;
+                assert_eq!(profile.tab, tab);
+                assert_eq!(profile.scroll_id(), scroll);
+                assert!(Arc::ptr_eq(profile.session.as_ref().unwrap(), &session));
+                assert_eq!(profile.header.as_ref().unwrap().counts.followers_count, 24);
+                assert_eq!(profile.sections.about.as_ref().unwrap().description.as_deref(), Some("Retained biography"));
+                assert_eq!(profile.wearing.items.len(), catalog_fixture().len());
+                assert_eq!(profile.featured.games.len(), games);
+                assert_eq!(profile.item_favorites[&(ItemType::Asset, 607702162)].value, Some(true));
+                assert!(profile.header_loading && profile.body_loading);
+                let refresh = profile.account_generation;
+                profile.offline = false;
+                click_profile(&mut profile, &ctx, width, "Refresh");
+                profile.offline = true;
+                assert_eq!(profile.account_generation, refresh);
+                if tab == Tab::About {
+                    profile.offline = false;
+                    assert!(click_profile(&mut profile, &ctx, width, "Connect").is_none());
+                    profile.offline = true;
+                    assert!(profile.writing.is_none());
+                }
+                assert!(refresh > generation);
+                profile.tx.send(Event::Header(generation, Err("Old header failure".into()))).unwrap();
+                profile.tx.send(Event::Supplement(generation, Err("Old details failure".into()))).unwrap();
+                profile.tx.send(Event::Identity(profile.identity_revision, None, Ok(Box::new(identity())))).unwrap();
+                profile.tx.send(Event::Portrait(profile.identity_revision, None)).unwrap();
+                profile.tx.send(Event::Header(refresh, Err("Refresh header failed".into()))).unwrap();
+                profile.tx.send(Event::Supplement(refresh, Err("Refresh details failed".into()))).unwrap();
+                profile.poll_cached(&ctx);
+                assert_eq!(profile.header_error.as_deref(), Some("Refresh header failed"));
+                assert_eq!(profile.body_error.as_deref(), Some("Refresh details failed"));
+                assert_eq!(profile.sections.about.as_ref().unwrap().description.as_deref(), Some("Retained biography"));
+                assert_eq!(profile.wearing.items.len(), catalog_fixture().len());
+                assert_eq!(profile.featured.games.len(), games);
+                profile.offline = false;
+                click_profile(&mut profile, &ctx, width, "Refresh");
+                profile.offline = true;
+                let refresh = profile.account_generation;
+                profile.tx.send(Event::Header(refresh, Ok(Box::new(snapshot(Some(header(Some(false)))))))).unwrap();
+                profile.poll_cached(&ctx);
+                assert!(profile.sections.about.is_some() && profile.body_loading);
+                profile.tx.send(Event::Supplement(refresh, Err("Supplement failed".into()))).unwrap();
+                profile.poll_cached(&ctx);
+                assert!(profile.sections.about.is_some());
+                profile.offline = false;
+                click_profile(&mut profile, &ctx, width, "Retry details");
+                profile.offline = true;
+                assert!(profile.body_loading && profile.body_error.is_none());
+                profile.tx.send(Event::Supplement(refresh, Ok(Box::new(snapshot(None))))).unwrap();
+                profile.poll_cached(&ctx);
+                assert!(profile.sections.about.is_none() && profile.sections.currently_wearing.is_none() && profile.sections.experiences.is_none());
+                assert!(profile.wearing.items.is_empty() && profile.featured.games.is_empty());
+                assert_eq!(profile.scroll_id(), scroll);
+                assert_eq!(profile.tab, tab);
+                assert!(profile.header_error.is_none() && profile.body_error.is_none());
+            }
+        }
     }
 
     #[test]
@@ -2216,8 +2547,10 @@ mod tests {
         let generation = app.profile.account_generation;
         let editor_generation = app.profile.editor.generation;
         app.profile.tx.send(Event::AliasSaved(generation, editor_generation, Ok(AliasReply { status: AliasStatus::Success }))).unwrap();
+        app.profile.offline = false;
         app.poll(&ctx);
         assert!(app.profile.header_requested);
+        app.profile.offline = true;
         assert!(!app.profile.alias_open);
         assert_eq!(app.profile.action_notice.as_deref(), Some("Nickname updated."));
         let parent = &mut app.profile_history[0];
@@ -2285,22 +2618,22 @@ mod tests {
         assert_eq!(parent.scroll_id(), scroll);
         assert_eq!(parent.item.as_ref().unwrap().id, 607702162);
         assert_eq!(parent.item_history[0].0.id, 192);
-        parent.merge_platform(snapshot(Some(Header { user_id: 7, names: Names { primary_name: "Test".into(), username: "test".into() }, ..header(Some(true)) })));
+        parent.merge_platform(snapshot(Some(Header { user_id: 7, names: Names { primary_name: "Test".into(), username: "test".into() }, ..header(Some(true)) })), true);
         assert_eq!(parent.header.as_ref().unwrap().names.primary_name, "New Display");
         assert_eq!(parent.header.as_ref().unwrap().names.username, "NewUsername");
         session.set_display_name("Final Display");
         app.poll(&ctx);
         let parent = &mut app.profile_history[0];
         assert_eq!(parent.header.as_ref().unwrap().names.primary_name, "Final Display");
-        parent.merge_platform(snapshot(Some(Header { user_id: 7, names: Names { primary_name: "Test".into(), username: "test".into() }, ..header(Some(true)) })));
+        parent.merge_platform(snapshot(Some(Header { user_id: 7, names: Names { primary_name: "Test".into(), username: "test".into() }, ..header(Some(true)) })), true);
         assert_eq!(parent.header.as_ref().unwrap().names.primary_name, "Final Display");
-        parent.merge_platform(snapshot(Some(Header { user_id: 7, names: Names { primary_name: "test".into(), username: "test".into() }, ..header(Some(true)) })));
+        parent.merge_platform(snapshot(Some(Header { user_id: 7, names: Names { primary_name: "test".into(), username: "test".into() }, ..header(Some(true)) })), true);
         assert_eq!(parent.header.as_ref().unwrap().names.primary_name, "NewUsername");
-        parent.merge_platform(snapshot(Some(Header { user_id: 7, names: Names { primary_name: "Server-selected primary".into(), username: "test".into() }, ..header(Some(true)) })));
+        parent.merge_platform(snapshot(Some(Header { user_id: 7, names: Names { primary_name: "Server-selected primary".into(), username: "test".into() }, ..header(Some(true)) })), true);
         assert_eq!(parent.header.as_ref().unwrap().names.primary_name, "Server-selected primary");
         assert_eq!(parent.header.as_ref().unwrap().names.username, "NewUsername");
         parent.clear_platform();
-        parent.merge_platform(snapshot(Some(Header { user_id: 7, names: Names { primary_name: "Fresh service primary".into(), username: "NewUsername".into() }, ..header(Some(true)) })));
+        parent.merge_platform(snapshot(Some(Header { user_id: 7, names: Names { primary_name: "Fresh service primary".into(), username: "NewUsername".into() }, ..header(Some(true)) })), true);
         assert_eq!(parent.header.as_ref().unwrap().names.primary_name, "Fresh service primary");
         app.back_profile();
         assert_eq!(app.profile.scroll_id(), scroll);
@@ -2591,16 +2924,16 @@ mod tests {
             data: ids.iter().map(|id| Person { id: *id, name: format!("user{id}"), display_name: format!("Person {id}") }).collect(),
             next_page_cursor: cursor,
         });
-        profile.tx.send(Event::People(generation, page(&[42, 8], Some("next +/=".into())))).unwrap();
+        profile.tx.send(Event::People(generation, true, page(&[42, 8], Some("next +/=".into())))).unwrap();
         profile.poll(&ctx);
-        profile.tx.send(Event::People(generation, page(&[8, 19], None))).unwrap();
+        profile.tx.send(Event::People(generation, true, page(&[8, 19], None))).unwrap();
         profile.poll(&ctx);
         assert_eq!(profile.people.iter().map(|person| person.id).collect::<Vec<_>>(), [42, 8, 19]);
         assert!(profile.people_cursor.is_none());
         let scroll = profile.scroll_id();
         profile.sync_session(Some(test_session()));
         assert_ne!(scroll, profile.scroll_id());
-        profile.tx.send(Event::People(generation, page(&[42], Some("old".into())))).unwrap();
+        profile.tx.send(Event::People(generation, true, page(&[42], Some("old".into())))).unwrap();
         profile.tx.send(Event::PeopleImages(generation, vec![(42, egui::ColorImage::filled([1, 1], egui::Color32::RED))])).unwrap();
         profile.poll(&ctx);
         assert!(profile.people.is_empty());
@@ -2608,7 +2941,7 @@ mod tests {
         assert!(profile.people_cursor.is_none());
         assert!(!profile.people_requested);
         profile.open_social(SocialList::Following);
-        profile.tx.send(Event::People(generation, Err("Old account failure".into()))).unwrap();
+        profile.tx.send(Event::People(generation, true, Err("Old account failure".into()))).unwrap();
         profile.poll(&ctx);
         assert!(profile.people_error.is_none());
         profile.identity = Some(identity());
@@ -2624,7 +2957,7 @@ mod tests {
         profile.people_loading = false;
         let (_, output) = profile_frame(&mut profile, &ctx, 700.0, Vec::new());
         assert!(texts(&output).contains("Not following anyone."));
-        profile.tx.send(Event::People(profile.people_generation, Err("Roblox returned HTTP 403.".into()))).unwrap();
+        profile.tx.send(Event::People(profile.people_generation, true, Err("Roblox returned HTTP 403.".into()))).unwrap();
         profile.poll(&ctx);
         let (_, output) = profile_frame(&mut profile, &ctx, 700.0, Vec::new());
         assert!(texts(&output).contains("Roblox returned HTTP 403."));
