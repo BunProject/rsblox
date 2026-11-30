@@ -1,5 +1,20 @@
 {
   "application": "rsblox",
+  "profileReportBuildVerification": {
+    "commit": "40a7a73ca27ce55ce53fd0472c602b1f99e849e2",
+    "run": "https://github.com/BunProject/rsblox/actions/runs/46344641855",
+    "ciConclusion": "success",
+    "packageSha256": {
+      "rsblox.exe": "cf6ba33f67df95d501a47f7d879d6380b23f79b2d543b029446afd42f26fda48",
+      "rsblox-android-arm64.apk": "b632389f8a354f7a46c6b338456a10f66b34339a17e9482dff27caa9a2053abd"
+    },
+    "packageChecks": [
+      "Both downloaded binaries and local dist match their artifact checksum files.",
+      "Windows WEBVIEW-LICENSES.txt matches source with Windows CRLF normalized.",
+      "Windows package and APK entry scans contain no loose TTF or OTF font files."
+    ],
+    "scope": "Build/package evidence only. No additional WebView functionality or device tests were run after the user's handoff instruction; the temporary native harness and tracing were removed. The user will verify on their own devices. No signed-in report submission, active revamp assignment, Windows input or Android Report claim; Android Report remains disabled. Capture manifests and images from this run were not independently reviewed."
+  },
   "commit": "b6052acef54544cc41cfd72277d1cd1fe0eecf19",
   "run": "https://github.com/BunProject/rsblox/actions/runs/46214626140",
   "artifact": "rsblox-windows-ui",
