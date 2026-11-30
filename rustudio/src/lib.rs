@@ -77,6 +77,19 @@ enum Dialog {
     LogOut,
 }
 
+enum ProfileOrigin {
+    Experience(Box<experience::Details>, Page),
+    PublicAvatar(Box<avatar_ui::AvatarEditor>),
+    Avatar(bool),
+}
+
+struct ProfileExcursion {
+    profile: profile::Profile,
+    history: Vec<profile::Profile>,
+    return_to: Page,
+    origin: ProfileOrigin,
+}
+
 pub struct ClientApp {
     account: account::Account,
     avatar: avatar_ui::AvatarEditor,
@@ -85,6 +98,7 @@ pub struct ClientApp {
     public_avatar: avatar_ui::AvatarEditor,
     profile_return: Page,
     profile_history: Vec<profile::Profile>,
+    profile_excursions: Vec<ProfileExcursion>,
     avatar_from_profile: bool,
     navigation_user: Option<u64>,
     navigation_headshot: Option<egui::TextureHandle>,
@@ -138,6 +152,7 @@ impl ClientApp {
             connections: connections::Connections::new(options.offline),
             profile: profile::Profile::new(options.offline), profile_return: Page::Home,
             profile_history: Vec::new(),
+            profile_excursions: Vec::new(),
             public_avatar: avatar_ui::AvatarEditor::new(options.offline),
             avatar_from_profile: false,
             navigation_user: None, navigation_headshot: None, navigation_headshot_rx: None,
@@ -218,12 +233,31 @@ impl ClientApp {
         self.home.poll(ctx);
         self.charts.poll(ctx);
         self.search_feed.poll(ctx);
-        self.profile.sync_session(self.account.session.clone());
-        for profile in &mut self.profile_history { profile.sync_session(self.account.session.clone()); }
-        self.profile.poll(ctx);
-        if self.profile.take_alias_change() {
-            let user = self.profile.user_id().unwrap();
-            for profile in &mut self.profile_history { profile.invalidate_names(user); }
+        let mut profiles = std::iter::once(&mut self.profile)
+            .chain(&mut self.profile_history)
+            .chain(self.profile_excursions.iter_mut().flat_map(|excursion| std::iter::once(&mut excursion.profile).chain(&mut excursion.history)))
+            .collect::<Vec<_>>();
+        for profile in &mut profiles { profile.sync_session(self.account.session.clone()); }
+        profiles[0].poll(ctx);
+        for profile in profiles.iter_mut().skip(1) { profile.poll_cached(ctx); }
+        let renamed = profiles.iter_mut().enumerate().filter_map(|(index, profile)| {
+            profile.take_alias_change().then(|| (index, profile.user_id().unwrap()))
+        }).collect::<Vec<_>>();
+        for (index, profile) in profiles.iter_mut().enumerate() {
+            profile.sync_session(self.account.session.clone());
+            for (source, user) in &renamed {
+                if index != *source { profile.invalidate_names(*user); }
+            }
+        }
+        for excursion in &mut self.profile_excursions {
+            match &mut excursion.origin {
+                ProfileOrigin::Experience(details, _) => {
+                    details.sync_session(ctx, self.account.session.clone());
+                    details.poll(ctx);
+                }
+                ProfileOrigin::PublicAvatar(avatar) => avatar.poll(ctx, self.account.session.clone()),
+                ProfileOrigin::Avatar(_) => {},
+            }
         }
     }
 
@@ -235,11 +269,26 @@ impl ClientApp {
         #[cfg(not(target_os = "android"))]
         self.close_report(ctx);
         match self.page {
-            Page::Profile | Page::PublicAvatar => {
+            Page::Profile => {
                 if self.profile.user_id() != Some(user) || self.profile.is_drilldown() {
                     let previous = std::mem::replace(&mut self.profile, profile::Profile::new(self.options.offline));
                     self.profile_history.push(previous);
                 }
+            }
+            Page::Experience | Page::PublicAvatar | Page::Avatar => {
+                let origin = match self.page {
+                    Page::Experience => ProfileOrigin::Experience(Box::new(std::mem::replace(&mut self.details, experience::Details::new(self.options.offline))), self.detail_return),
+                    Page::PublicAvatar => ProfileOrigin::PublicAvatar(Box::new(std::mem::replace(&mut self.public_avatar, avatar_ui::AvatarEditor::new(self.options.offline)))),
+                    Page::Avatar => ProfileOrigin::Avatar(self.avatar_from_profile),
+                    _ => unreachable!(),
+                };
+                self.profile_excursions.push(ProfileExcursion {
+                    profile: std::mem::replace(&mut self.profile, profile::Profile::new(self.options.offline)),
+                    history: std::mem::take(&mut self.profile_history),
+                    return_to: self.profile_return,
+                    origin,
+                });
+                self.profile_return = self.page;
             }
             _ => {
                 self.profile_return = self.page;
@@ -267,11 +316,33 @@ impl ClientApp {
             self.page = Page::Profile;
             return;
         }
+        if let Some(excursion) = self.profile_excursions.pop() {
+            self.profile = excursion.profile;
+            self.profile_history = excursion.history;
+            self.profile_return = excursion.return_to;
+            match excursion.origin {
+                ProfileOrigin::Experience(details, return_to) => {
+                    self.details = *details;
+                    self.detail_return = return_to;
+                    self.page = Page::Experience;
+                }
+                ProfileOrigin::PublicAvatar(avatar) => {
+                    self.public_avatar = *avatar;
+                    self.page = Page::PublicAvatar;
+                }
+                ProfileOrigin::Avatar(from_profile) => {
+                    self.avatar_from_profile = from_profile;
+                    self.page = Page::Avatar;
+                }
+            }
+            return;
+        }
         self.page = self.profile_return;
     }
 
     fn open_experience(&mut self, ctx: &egui::Context, id: u64) {
-        let game = self.home.games.iter().chain(&self.charts.games).chain(&self.search_feed.games).find(|game| game.universe_id == id).cloned()
+        let game = self.profile.experience(id).filter(|_| self.page == Page::Profile)
+            .or_else(|| self.home.games.iter().chain(&self.charts.games).chain(&self.search_feed.games).find(|game| game.universe_id == id)).cloned()
             .unwrap_or_else(|| Experience { universe_id: id, place_id: 0, name: "Loading…".into(), creator: String::new(),
                 description: String::new(), playing: None, rating: None, genre: String::new() });
         self.detail_return = self.page;
@@ -281,6 +352,12 @@ impl ClientApp {
     }
 
     fn go(&mut self, page: Page) {
+        match page {
+            Page::Profile | Page::Avatar | Page::PublicAvatar => {},
+            #[cfg(not(target_os = "android"))]
+            Page::Report | Page::Username => {},
+            _ => self.profile_excursions.clear(),
+        }
         self.page = page;
         self.avatar_from_profile = false;
         if page == Page::Home || page == Page::Charts { self.all_source = page; }
@@ -368,7 +445,10 @@ impl ClientApp {
                 self.search_feed.search(&ctx, &self.search_requested, self.account.session.clone());
             }
         }
-        if self.page == Page::Avatar && !self.search_query().is_empty() { self.page = Page::All; }
+        if self.page == Page::Avatar && !self.search_query().is_empty() {
+            self.profile_excursions.clear();
+            self.page = Page::All;
+        }
         egui::CentralPanel::default()
             .frame(egui::Frame::new().fill(style::colors(ui.ctx()).background).inner_margin(match self.page { Page::More | Page::About | Page::SafetySupport | Page::AppInformation | Page::Settings | Page::DevicePreferences => egui::Margin::ZERO, _ => egui::Margin::symmetric(32, 22) }))
             .show(ui, |ui| {
@@ -377,7 +457,7 @@ impl ClientApp {
                     if self.web_report.as_mut().unwrap().show(ui) { self.close_report(ui.ctx()); }
                     return;
                 }
-                let detail = (self.page == Page::Experience).then(|| self.details.game.as_ref().map(|game| game.universe_id)).flatten();
+                let detail = (self.page == Page::Experience).then(|| self.details.scroll_id());
                 let profile = (self.page == Page::Profile).then(|| self.profile.scroll_id());
                 egui::ScrollArea::vertical().id_salt(("page", self.page as u8, self.search_query().is_empty(), detail, self.collection.as_deref(), profile))
                     .auto_shrink([false, false]).show(ui, |ui| self.content(ui));
@@ -437,6 +517,7 @@ impl ClientApp {
                         }
                         ui.painter().text(rect.center_bottom() - Vec2::new(0.0, 15.0), Align2::CENTER_CENTER, name, FontId::new(13.0, egui::FontFamily::Name("medium".into())), color);
                         if response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
+                            self.profile_excursions.clear();
                             match name {
                                 "Home" => self.go(Page::Home),
                                 "Charts" => self.go(Page::Charts),
@@ -480,6 +561,7 @@ impl ClientApp {
                                 self.search = query.to_owned();
                                 self.search_requested = query.to_owned();
                                 self.collection = None;
+                                self.profile_excursions.clear();
                                 self.page = Page::All;
                             }
                         },
@@ -567,6 +649,7 @@ impl ClientApp {
             let (back, login) = self.details.show(ui, icon);
             if back { self.page = self.detail_return; }
             if login { self.account.open = true; }
+            if let Some(user) = self.details.profile_request.take() { self.open_profile(ui.ctx(), user); }
             return;
         }
         if self.page == Page::Profile {
@@ -1029,6 +1112,75 @@ mod tests {
             egui::Shape::Text(text) => Some(text.galley.text().to_string()),
             _ => None,
         }).collect::<Vec<_>>().join("\n")
+    }
+
+    #[test]
+    fn nested_profile_excursions_restore_games_and_public_avatar_in_back_order() {
+        let ctx = egui::Context::default();
+        let mut app = offline_app(&ctx);
+        let back = |app: &mut ClientApp| {
+            input_frame(app, &ctx, vec![egui::Event::Key {
+                key: egui::Key::Escape, physical_key: None, pressed: true, repeat: false, modifiers: egui::Modifiers::NONE,
+            }]);
+        };
+        app.go(Page::Connections);
+        app.open_profile(&ctx, 1);
+        app.profile.open_social(connections_api::SocialList::Followers);
+        let people_scroll = app.profile.scroll_id();
+        app.open_profile(&ctx, 156);
+        let profile_scroll = app.profile.scroll_id();
+        let game = app.home.games[0].universe_id;
+        app.open_experience(&ctx, game);
+        let detail_scroll = app.details.scroll_id();
+        app.open_profile(&ctx, 7);
+        let child_scroll = app.profile.scroll_id();
+        app.open_experience(&ctx, game);
+        let child_detail_scroll = app.details.scroll_id();
+        assert_ne!(detail_scroll, child_detail_scroll);
+        app.open_profile(&ctx, 8);
+        app.public_avatar.preview_user(&ctx, 8);
+        app.go(Page::PublicAvatar);
+        app.open_profile(&ctx, 9);
+        app.public_avatar.preview_user(&ctx, 9);
+        assert_eq!(app.profile_excursions.len(), 3);
+        back(&mut app);
+        assert!(app.page == Page::PublicAvatar);
+        assert_eq!(app.public_avatar.user_id, Some(8));
+        assert_eq!(app.profile.user_id(), Some(8));
+        back(&mut app);
+        assert!(app.page == Page::Profile);
+        back(&mut app);
+        assert!(app.page == Page::Experience);
+        assert_eq!(app.details.scroll_id(), child_detail_scroll);
+        assert_eq!(app.profile.scroll_id(), child_scroll);
+        back(&mut app);
+        assert!(app.page == Page::Profile);
+        back(&mut app);
+        assert!(app.page == Page::Experience);
+        assert_eq!(app.details.scroll_id(), detail_scroll);
+        assert_eq!(app.profile.scroll_id(), profile_scroll);
+        back(&mut app);
+        back(&mut app);
+        assert_eq!(app.profile.scroll_id(), people_scroll);
+        back(&mut app);
+        back(&mut app);
+        assert!(app.page == Page::Connections);
+        assert!(app.profile_excursions.is_empty());
+        app.open_profile(&ctx, 1);
+        app.go(Page::Avatar);
+        app.avatar_from_profile = true;
+        app.avatar.user_id = Some(7);
+        app.open_profile(&ctx, 156);
+        back(&mut app);
+        assert!(app.page == Page::Avatar && app.avatar_from_profile);
+        assert_eq!(app.avatar.user_id, Some(7));
+        back(&mut app);
+        assert!(app.page == Page::Profile);
+        assert_eq!(app.profile.user_id(), Some(1));
+        app.open_experience(&ctx, game);
+        app.open_profile(&ctx, 7);
+        app.go(Page::Home);
+        assert!(app.profile_excursions.is_empty());
     }
 
     #[test]

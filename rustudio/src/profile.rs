@@ -533,6 +533,10 @@ impl Profile {
         self.item_favorites.values().any(|favorite| favorite.loading) || self.item_loading || self.editor.loading || self.editor.name_validating || self.editor.name_due.is_some() || self.editor.saving || self.writing.is_some() || self.wearing.loading || self.featured_loading || self.featured.pending_images > 0 || self.item_images_loading > 0 || self.people_loading || self.people_images_loading > 0 || self.loading || self.header_loading || self.body_loading || self.portrait_loading || self.creations_loading || self.creations.pending_images > 0
     }
 
+    pub fn experience(&self, id: u64) -> Option<&catalog::Experience> {
+        self.creations.games.iter().chain(&self.featured.games).find(|game| game.universe_id == id)
+    }
+
     pub fn user_id(&self) -> Option<u64> { self.user }
     pub fn take_alias_change(&mut self) -> bool { std::mem::take(&mut self.alias_changed) }
 
@@ -1199,6 +1203,10 @@ impl Profile {
                 ctx.request_repaint();
             });
         }
+        self.poll_cached(ctx);
+    }
+
+    pub fn poll_cached(&mut self, ctx: &egui::Context) {
         while let Ok(event) = self.rx.try_recv() {
             match event {
                 Event::Identity(result) => {
@@ -1967,6 +1975,47 @@ mod tests {
     }
 
     #[test]
+    fn cached_excursion_results_update_names_and_reject_the_previous_account() {
+        let ctx = egui::Context::default();
+        let session = test_session();
+        let mut app = crate::ClientApp::new(&ctx, crate::LaunchOptions { offline: true, ..Default::default() });
+        app.account.session = Some(session.clone());
+        app.open_profile(&ctx, 7);
+        app.poll(&ctx);
+        let mut own_header = header(Some(true));
+        own_header.user_id = 7;
+        own_header.names = Names { primary_name: "Test".into(), username: "test".into() };
+        app.profile.header = Some(own_header);
+        app.profile.header_requested = true;
+        let generation = app.profile.account_generation;
+        let editor_generation = app.profile.editor.generation;
+        let tx = app.profile.tx.clone();
+        app.profile.featured.games = crate::catalog::test_experiences();
+        let selected = app.profile.featured.games[0].clone();
+        app.open_experience(&ctx, selected.universe_id);
+        assert_eq!(app.details.game.as_ref().unwrap().name, selected.name);
+        app.open_profile(&ctx, 1);
+        app.poll(&ctx);
+        app.profile.header = Some(header(Some(true)));
+        app.profile.header_requested = true;
+        tx.send(Event::NameSaved(generation, editor_generation, Ok("New Display".into()))).unwrap();
+        app.poll(&ctx);
+        assert_eq!(session.display_name(), "New Display");
+        assert_eq!(app.profile.header.as_ref().unwrap().names.primary_name, "Roblox");
+        assert_eq!(app.profile_excursions[0].profile.header.as_ref().unwrap().names.primary_name, "New Display");
+        assert!(Arc::ptr_eq(app.profile_excursions[0].profile.session.as_ref().unwrap(), &session));
+        app.account.session = None;
+        tx.send(Event::Header(generation, Ok(Box::new(snapshot(Some(header(Some(true)))))))).unwrap();
+        tx.send(Event::NameSaved(generation, editor_generation, Ok("Stale".into()))).unwrap();
+        app.poll(&ctx);
+        let cached = &app.profile_excursions[0].profile;
+        assert!(cached.header.is_none() && cached.session.is_none());
+        assert!(!cached.header_requested);
+        assert!(cached.action_notice.is_none());
+        assert_eq!(session.display_name(), "New Display");
+    }
+
+    #[test]
     fn creations_refresh_retains_navigation_and_successes_and_rejects_old_pages() {
         let session = test_session();
         for theme in [egui::Theme::Dark, egui::Theme::Light] {
@@ -2168,6 +2217,7 @@ mod tests {
         let editor_generation = app.profile.editor.generation;
         app.profile.tx.send(Event::AliasSaved(generation, editor_generation, Ok(AliasReply { status: AliasStatus::Success }))).unwrap();
         app.poll(&ctx);
+        assert!(app.profile.header_requested);
         assert!(!app.profile.alias_open);
         assert_eq!(app.profile.action_notice.as_deref(), Some("Nickname updated."));
         let parent = &mut app.profile_history[0];

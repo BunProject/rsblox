@@ -39,10 +39,12 @@ enum Event {
 }
 
 pub(crate) struct Details {
+    scroll_namespace: egui::Id,
     pub game: Option<Experience>,
     metadata: Option<Metadata>,
     generation: u64,
     tx: mpsc::Sender<(u64, Event)>, rx: mpsc::Receiver<(u64, Event)>,
+    pub profile_request: Option<u64>,
     pub loading: bool,
     media_loading: bool,
     media: Vec<egui::TextureHandle>, selected_media: usize,
@@ -57,12 +59,14 @@ pub(crate) struct Details {
 impl Details {
     pub fn new(offline: bool) -> Self {
         let (tx, rx) = mpsc::channel();
-        Self { game: None, metadata: None, generation: 0, tx, rx,
+        Self { scroll_namespace: egui::Id::new(uuid::Uuid::new_v4()), game: None, profile_request: None, metadata: None, generation: 0, tx, rx,
             loading: false, media_loading: false, media: Vec::new(), selected_media: 0,
             tab: Tab::About, passes: Vec::new(), servers: Vec::new(),
             pass_cursor: None, server_cursor: None, pass_loaded: false, server_loaded: false, tab_loading: false,
             session: None, account_generation: 0, favorite: None, favorite_busy: false, error: None, offline }
     }
+
+    pub fn scroll_id(&self) -> egui::Id { self.scroll_namespace }
 
     pub fn busy(&self) -> bool { self.loading || self.media_loading || self.tab_loading || self.favorite_busy }
 
@@ -78,8 +82,10 @@ impl Details {
 
     pub fn open(&mut self, ctx: &egui::Context, game: Experience) {
         let generation = self.generation + 1;
+        let previous_scroll = self.game.as_ref().filter(|previous| previous.universe_id == game.universe_id).map(|_| self.scroll_namespace);
         let (session, account_generation) = (self.session.clone(), self.account_generation);
         *self = Self::new(self.offline);
+        if let Some(scroll) = previous_scroll { self.scroll_namespace = scroll; }
         self.generation = generation;
         self.session = session;
         self.account_generation = account_generation;
@@ -335,8 +341,9 @@ impl Details {
         if let Some(icon) = icon { ui.image((icon.id(), Vec2::splat(84.0))); }
         ui.label(bold(&game.name, 30.0));
         if let Some(m) = &self.metadata {
-            let kind = match m.creator.kind.as_str() { "Group" => "communities", _ => "users" };
-            ui.hyperlink_to(format!("By {}", game.creator), format!("https://www.roblox.com/{kind}/{}", m.creator.id));
+            if m.creator.kind == "User" && ui.link(format!("By {}", m.creator.name)).clicked() { self.profile_request = Some(m.creator.id); }
+            if m.creator.kind == "Group" { ui.hyperlink_to(format!("By {}", m.creator.name), format!("https://www.roblox.com/communities/{}", m.creator.id)); }
+            if !matches!(m.creator.kind.as_str(), "User" | "Group") { ui.label(format!("By {}", m.creator.name)); }
         }
         if self.metadata.is_none() { ui.label(RichText::new(format!("By {}", game.creator)).color(style::colors(ui.ctx()).muted)); }
         ui.add_space(16.0);
@@ -361,6 +368,53 @@ impl Details {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn user_creator_opens_internal_profile_and_restores_loaded_detail_state() {
+        let ctx = egui::Context::default();
+        crate::style::install(&ctx);
+        let mut app = crate::ClientApp::new(&ctx, crate::LaunchOptions { offline: true, ..Default::default() });
+        app.home.games = crate::catalog::test_experiences();
+        app.open_profile(&ctx, 156);
+        let profile_scroll = app.profile.scroll_id();
+        app.open_experience(&ctx, app.home.games[0].universe_id);
+        let scroll = app.details.scroll_id();
+        let game = app.details.game.as_ref().unwrap().clone();
+        app.details.metadata = Some(Metadata {
+            root_place_id: game.place_id, name: game.name.clone(), description: "Description".into(),
+            creator: Creator { id: 1, name: "Roblox".into(), kind: "User".into() }, playing: 1, visits: 2,
+            max_players: 10, favorited_count: 3, created: "2020-01-01".into(), updated: "2026-01-01".into(), genre: "Adventure".into(),
+        });
+        app.details.tab = Tab::Servers;
+        app.details.server_loaded = true;
+        app.details.server_cursor = Some("next".into());
+        app.details.servers.push(Server { id: "server".into(), max_players: 10, playing: 1, ping: Some(42) });
+        app.details.media = vec![ctx.load_texture("first", egui::ColorImage::filled([2, 2], BLUE), Default::default()),
+            ctx.load_texture("second", egui::ColorImage::filled([2, 2], crate::style::TEXT), Default::default())];
+        app.details.selected_media = 1;
+        let tx = app.details.tx.clone();
+        let generation = app.details.generation;
+        crate::tests::click_text(&mut app, &ctx, "By Roblox");
+        assert!(app.page == crate::Page::Profile);
+        assert_eq!(app.profile.user_id(), Some(1));
+        tx.send((generation, Event::Image(egui::ColorImage::filled([2, 2], BLUE)))).unwrap();
+        app.poll(&ctx);
+        crate::tests::click_text(&mut app, &ctx, "‹ Back");
+        assert!(app.page == crate::Page::Experience);
+        assert_eq!(app.details.scroll_id(), scroll);
+        assert_eq!(app.details.game.as_ref().unwrap().universe_id, game.universe_id);
+        assert_eq!(app.details.tab, Tab::Servers);
+        assert_eq!(app.details.selected_media, 1);
+        assert_eq!(app.details.media.len(), 3);
+        assert_eq!(app.details.server_cursor.as_deref(), Some("next"));
+        assert_eq!(app.details.servers[0].id, "server");
+        assert_eq!(app.profile.scroll_id(), profile_scroll);
+        assert!(app.details.profile_request.is_none());
+        app.details.open(&ctx, game);
+        assert_eq!(app.details.scroll_id(), scroll);
+        app.details.open(&ctx, app.home.games[1].clone());
+        assert_ne!(app.details.scroll_id(), scroll);
+    }
+
     #[test]
     fn previous_experience_events_cannot_replace_new_page() {
         let ctx = egui::Context::default();

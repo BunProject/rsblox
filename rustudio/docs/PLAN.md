@@ -51,6 +51,7 @@ Windows／Android 建置 [46232589302](https://github.com/BunProject/rsblox/acti
 - [x] 以原版 catalog items/details 讀取 Asset／Bundle 商品資料，套用原版售價／下架／ID 排序與真實縮圖；匿名 POST 使用實測必要的一次 CSRF 換票，保留驗證挑戰與 HTTPS 邊界。
 - [x] 精選 Experiences 保留服務 universe 順序，連至站內遊戲詳情；View All 進入既有公開作品分頁，返回主內容時保留人物、分頁與捲動身分。
 - [x] Creations 的 Refresh 留在目前人物／作品分頁並保留捲動身分；只在第一頁成功後替換舊作品，失敗保留成功內容，generation 拒絕舊分頁，載入中禁止重複刷新；尚未請求時不宣稱沒有公開作品，缺少 Header／Users 名稱也不使作品 loader panic。
+- [x] 遊戲使用者開發者依原版 deferred22 #4371 進站內 Profile；巢狀人物／同一遊戲重訪／唯讀 Avatar 能逐層返回，保留實際頁面物件、遊戲分頁／媒體／伺服器／捲動身分與既有 Profile 歷史；快取頁同步帳號／已接受名稱並拒絕登出前的舊回應，不替換自己的 Avatar editor。群組／平台政策、登入後操作及原版像素一致性仍未完成。
 - [x] 目前穿戴商品連至站內 Asset／Bundle 詳情，顯示實際描述、創作者、售價狀態和收藏數；已載入資料重用，重新整理失敗不清空成功內容。
 - [x] Bundle 內含商品可逐層進入；創作者 Profile、同人物連結與 Back／Escape 保留原商品／父 Bundle／主 Profile 的導覽及捲動身分，帳號切換清除舊資料。
 - [x] Asset／Bundle 收藏狀態使用目前帳號的原版 catalog GET，Favorite POST `{}`／Unfavorite bodyless DELETE 共用既有 HTTPS／CSRF／challenge 邊界；未知／載入中不寫入，訪客導向登入，失敗保留狀態，只有 accepted write 調整已知收藏數，巢狀歷史與帳號隔離有控制項／HTTP transport 回歸。
