@@ -239,6 +239,18 @@ struct Header {
 #[serde(rename_all = "camelCase")]
 struct Names { primary_name: String, username: String }
 
+impl Names {
+    fn refresh(&mut self, previous: &rustudio_account::Profile, current: &rustudio_account::Profile) {
+        if self.primary_name == previous.display_name {
+            self.primary_name.clone_from(&current.display_name);
+            self.username.clone_from(&current.name);
+            return;
+        }
+        if self.primary_name == previous.name { self.primary_name.clone_from(&current.name); }
+        self.username.clone_from(&current.name);
+    }
+}
+
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct Counts {
@@ -412,6 +424,8 @@ pub(crate) struct Profile {
     creations_error: Option<String>,
     cursor: Option<String>,
     session: Option<Arc<RobloxSession>>,
+    viewer_names: Option<rustudio_account::Profile>,
+    request_names: Option<rustudio_account::Profile>,
     social_return: Tab,
     people_generation: u64,
     people: Vec<Person>,
@@ -445,6 +459,7 @@ impl Profile {
             loading: false, portrait_loading: false, tab: Tab::About, about_visit: 0, errors: Vec::new(),
             creations: catalog::Feed::new(offline), creations_requested: false,
             creations_loading: false, creations_error: None, cursor: None,
+            viewer_names: None, request_names: None,
             session: None, social_return: Tab::About, people_generation: 0, people: Vec::new(),
             people_cursor: None, people_loading: false, people_requested: false, people_error: None,
             people_images_loading: 0, people_textures: HashMap::new(),
@@ -505,6 +520,7 @@ impl Profile {
         self.action_notice = None;
         self.action_error = None;
         self.editor = ProfileEditor::default();
+        self.request_names = self.session.as_ref().map(|session| session.names());
         self.item_favorites.clear();
         self.component_ordering.clear();
         self.sections = Components::default();
@@ -520,8 +536,21 @@ impl Profile {
     }
 
     pub fn sync_session(&mut self, session: Option<Arc<RobloxSession>>) {
+        let names = session.as_ref().map(|session| session.names());
         if matches!((&self.session, &session), (Some(current), Some(next)) if Arc::ptr_eq(current, next))
-            || (self.session.is_none() && session.is_none()) { return; }
+            || (self.session.is_none() && session.is_none()) {
+            if let (Some(previous), Some(current)) = (&self.viewer_names, &names)
+                && previous != current && self.user == Some(current.id) {
+                if let Some(identity) = &mut self.identity {
+                    identity.name.clone_from(&current.name);
+                    identity.display_name.clone_from(&current.display_name);
+                }
+                if let Some(header) = &mut self.header { header.names.refresh(previous, current); }
+            }
+            self.viewer_names = names;
+            return;
+        }
+        self.viewer_names = names;
         self.session = session;
         self.clear_platform();
         self.header_loading = false;
@@ -583,7 +612,11 @@ impl Profile {
     }
 
     fn merge_platform(&mut self, mut platform: Platform) {
-        if let Some(header) = platform.components.header.take() {
+        if let Some(mut header) = platform.components.header.take() {
+            if let (Some(previous), Some(current)) = (&self.request_names, &self.viewer_names)
+                && previous != current && self.user == Some(current.id) {
+                header.names.refresh(previous, current);
+            }
             self.header = Some(header);
             self.header_error = None;
         }
@@ -1770,6 +1803,58 @@ mod tests {
         let session = RobloxSession::validate_at("profile-test-session", &address).unwrap();
         server.join().unwrap();
         session
+    }
+
+    #[test]
+    fn accepted_account_names_update_cached_profile_history_without_resetting_navigation() {
+        let ctx = egui::Context::default();
+        let session = test_session();
+        let mut app = crate::ClientApp::new(&ctx, crate::LaunchOptions { offline: true, ..Default::default() });
+        app.account.session = Some(session.clone());
+        app.open_profile(&ctx, 7);
+        app.poll(&ctx);
+        app.profile.identity = Some(Identity { id: 7, name: "test".into(), display_name: "Test".into(), ..identity() });
+        app.profile.header = Some(Header { user_id: 7, names: Names { primary_name: "Test".into(), username: "test".into() }, ..header(Some(true)) });
+        app.profile.wearing.items = catalog_fixture();
+        app.profile.open_item(&ctx, ItemType::Bundle, 192);
+        app.profile.open_item(&ctx, ItemType::Asset, 607702162);
+        let scroll = app.profile.scroll_id();
+        let generation = app.profile.account_generation;
+        app.open_profile(&ctx, 1);
+        app.poll(&ctx);
+        app.profile.header = Some(header(Some(true)));
+        session.set_names(rustudio_account::Profile { id: 7, name: "NewUsername".into(), display_name: "New Display".into() });
+        app.poll(&ctx);
+        assert_eq!(app.profile.header.as_ref().unwrap().names.primary_name, "Roblox");
+        let parent = &mut app.profile_history[0];
+        assert_eq!(parent.header.as_ref().unwrap().names.primary_name, "New Display");
+        assert_eq!(parent.header.as_ref().unwrap().names.username, "NewUsername");
+        assert_eq!(parent.identity.as_ref().unwrap().name, "NewUsername");
+        assert_eq!(parent.header.as_ref().unwrap().counts.followers_count, 24);
+        assert_eq!(parent.account_generation, generation);
+        assert_eq!(parent.scroll_id(), scroll);
+        assert_eq!(parent.item.as_ref().unwrap().id, 607702162);
+        assert_eq!(parent.item_history[0].0.id, 192);
+        parent.merge_platform(snapshot(Some(Header { user_id: 7, names: Names { primary_name: "Test".into(), username: "test".into() }, ..header(Some(true)) })));
+        assert_eq!(parent.header.as_ref().unwrap().names.primary_name, "New Display");
+        assert_eq!(parent.header.as_ref().unwrap().names.username, "NewUsername");
+        session.set_display_name("Final Display");
+        app.poll(&ctx);
+        let parent = &mut app.profile_history[0];
+        assert_eq!(parent.header.as_ref().unwrap().names.primary_name, "Final Display");
+        parent.merge_platform(snapshot(Some(Header { user_id: 7, names: Names { primary_name: "Test".into(), username: "test".into() }, ..header(Some(true)) })));
+        assert_eq!(parent.header.as_ref().unwrap().names.primary_name, "Final Display");
+        parent.merge_platform(snapshot(Some(Header { user_id: 7, names: Names { primary_name: "test".into(), username: "test".into() }, ..header(Some(true)) })));
+        assert_eq!(parent.header.as_ref().unwrap().names.primary_name, "NewUsername");
+        parent.merge_platform(snapshot(Some(Header { user_id: 7, names: Names { primary_name: "Server-selected primary".into(), username: "test".into() }, ..header(Some(true)) })));
+        assert_eq!(parent.header.as_ref().unwrap().names.primary_name, "Server-selected primary");
+        assert_eq!(parent.header.as_ref().unwrap().names.username, "NewUsername");
+        parent.clear_platform();
+        parent.merge_platform(snapshot(Some(Header { user_id: 7, names: Names { primary_name: "Fresh service primary".into(), username: "NewUsername".into() }, ..header(Some(true)) })));
+        assert_eq!(parent.header.as_ref().unwrap().names.primary_name, "Fresh service primary");
+        app.back_profile();
+        assert_eq!(app.profile.scroll_id(), scroll);
+        assert!(Arc::ptr_eq(app.profile.session.as_ref().unwrap(), &session));
     }
 
     #[test]

@@ -101,6 +101,10 @@ impl RobloxSession {
         Ok(Arc::new(session))
     }
 
+    pub fn names(&self) -> Profile {
+        self.names.lock().unwrap().as_ref().unwrap_or(&self.profile).clone()
+    }
+
     pub fn display(&self) -> String {
         self.names.lock().unwrap().as_ref().unwrap_or(&self.profile).display()
     }

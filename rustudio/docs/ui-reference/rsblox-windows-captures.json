@@ -1,5 +1,42 @@
 {
   "application": "rsblox",
+  "profileUsernameEntryBuildVerification": {
+    "commit": "70b4e0a63f3a3f79539de74c0bf3177dbae791ae",
+    "run": "https://github.com/BunProject/rsblox/actions/runs/46359750581",
+    "ciConclusion": "success",
+    "packageSha256": {
+      "rsblox.exe": "a675679a5e6f33e940cef25155a5e4fc99d39887eed4f02382edc2429dfe2a68",
+      "rsblox-android-arm64.apk": "54a3b2d109379894f0859aff9016bc36507eab944c53929db83dafd2a2ff22f2"
+    },
+    "captureManifestSha256": {
+      "fallback": "66f9c938457d4a0be60f0bc743a4a615476810299c5c653297e9a79531686fda",
+      "reference-fonts": "dead89834775adc59a6debb5df1f643c9f1aa48bd05f54a3bf48892583ca2b49"
+    },
+    "fontManifestSha256": "f754ec66f0d322751a8b2a9a91085b0d3a4a30ae4bcf69eb32168a52ac9aeccb",
+    "checks": [
+      "22 PNG hashes, decoding, declared/requested dimensions and zero exit codes independently checked.",
+      "Six font hashes match local pinned original bytes and the pinned manifest hash.",
+      "Both package checksums match downloaded binaries; no loose TTF/OTF in Windows package or APK.",
+      "Windows WEBVIEW-LICENSES.txt matches source after CRLF normalization."
+    ],
+    "scope": "Build/startup/package evidence at70b4e0a, not Username entry or private browser operation, Windows pointer input, authenticated price/balance/change/cookie rotation, original hybrid completion or full Profile parity. Original/fallback suites at this source pass102 tests/14 deliberately ignored; new tests cover non-WebView Profile state only. No additional WebView operational/native/device test was run; device verification remains with the user. The later history-name synchronization patch is not included in these packages.",
+    "reviewedWindowsProfiles": {
+      "loadedWearingOverviews": [
+        "profile-public.png"
+      ],
+      "catalog429Overviews": [
+        "profile-public-narrow.png",
+        "profile-public-light.png",
+        "reference-fonts/profile-public.png",
+        "reference-fonts/profile-public-narrow.png",
+        "reference-fonts/profile-public-light.png"
+      ],
+      "signedOutFollowers": [
+        "profile-followers-signed-out.png",
+        "reference-fonts/profile-followers-signed-out.png"
+      ]
+    }
+  },
   "profileItemFavoriteVerification": {
     "commit": "f6b9c2d2be04901325682e58c800308a23f3b7ae",
     "run": "https://github.com/BunProject/rsblox/actions/runs/46355533523",

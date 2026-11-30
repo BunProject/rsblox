@@ -37,6 +37,7 @@ Windows／Android 建置 [46232589302](https://github.com/BunProject/rsblox/acti
 - [x] 接上自己帳號的 Edit Profile → About 編輯 → Save／返回：使用原版 Users GET／description POST，保留失敗草稿，成功後重取 Profile；訪客導向登入、其他帳號無編輯權，舊帳號／舊編輯頁回應不會覆蓋新狀態。
 - [x] 接上 Display Name 站內編輯：原版 3–20 Unicode 字元計數與 500ms 驗證、實際 Users validate GET／display-names PATCH；只在 accepted result 後更新名稱，保留失敗輸入，忽略舊字串／舊頁面／舊帳號回應。名稱快取不替換 session，帳號／Avatar 顯示共用更新而不重設草稿。
 - [x] 桌面 Username 入口讀取實際 auth price／free-change 與 economy balance；不足時顯示實際差額，足夠才進原版 account-info `?changeusername` private embedded route，不收集密碼或開外部替代頁。Back／Escape 返回後驗證 WebView cookie 仍屬同帳號，才承接輪替 session 與實際名稱；關閉本身不算成功。
+- [x] 同一 session 的已接受名稱 metadata 同步目前／歷史中的本人 Profile，不清除商品層級、捲動、計數或 Avatar 草稿；請求名稱快照避免較晚的舊 Header 覆蓋新名稱，保留 username-role／服務自訂 primaryName，明確刷新後仍採新服務值。
 - [ ] Username 原版 hybrid Close／Success 自動完成事件、Android 入口與已授權帳號的實際儲存／權限／Cookie 輪替；不追加 WebView 操作或實機測試，依使用者要求交由其裝置驗證。
 - [ ] 以已授權帳號驗證 biography／Display Name 真實儲存、過濾／PIN／冷卻／節流拒絕及原生畫面；username、ProfilePlatform bio 分支與編輯器其餘政策仍未完成。
 - [ ] 以已授權測試帳號及對象驗證上述真實寫入、服務拒絕、資料刷新與帳號切換。測試 session／回應生命週期測試不是登入後端到端證據。
@@ -81,6 +82,10 @@ Report 增量當時的 `dist/` 對應原始碼版40a7a73，包含先前的 biogr
 穿戴商品版77f86c0的 [Windows／Android CI46351293957](https://github.com/BunProject/rsblox/actions/runs/46351293957) 已成功；22張Windows PNG尺寸／雜湊／退出狀態、六個字型雜湊與兩個安裝包獨立核對，當時的`dist/`及其checksum對應此原始碼版本。已檢查的八張Profile／Followers圖為兩張成功穿戴主頁、四張catalog429主頁、兩張登入入口；皆不是Windows點按或商品詳情E2E。記錄為`profileWornItemVerification`，保留Asset live通過／Bundle live失敗與WebView裝置驗證交接的限制。
 
 收藏增量依原版 #4759／#4763／#4766／#4771／#4775 接上同帳號 Asset／Bundle GET、POST及DELETE。原版／備用字型各100項通過、14項有意略過，三平台Clippy、Linux build及19項來源解析通過；真實loopback HTTP覆蓋DELETE空body、CSRF輪替、拒絕回應與遮蔽，不是Roblox登入寫入證據。原生Linux訪客從真實cap詳情按Favorite開啟登入、Escape關閉、700px版面與Escape返回主頁已檢查，正常退出0；PageDown沒有捲動窄版，因此不宣稱該圖證明鍵盤存取折線下控制項。收藏登入後服務驗證及Profile其餘主要內容仍未完成；收藏版 f6b9c2d 的 Windows／Android CI46355533523 已成功，22張PNG、六個字型雜湊、兩個安裝包、授權檔及無獨立字型的檢查均通過；`dist/`與checksum已更新。八張檢查圖為一張成功穿戴主頁、五張catalog429主頁、兩張登入入口，記錄為`profileItemFavoriteVerification`，不是收藏點按或登入寫入證據。
+
+Username 入口版70b4e0a 的 CI46359750581 已成功；22張PNG尺寸／解碼／雜湊／退出碼、六字型、授權檔與無獨立字型、兩個安裝包均核對，`dist/`及checksum已更新至70b4e0a。八張檢查圖為一張成功穿戴主頁、五張catalog429主頁、兩張登入入口；`profileUsernameEntryBuildVerification`不代表Username或private browser操作、實際價格／寫入／Cookie輪替成功。後續名稱歷史同步修正尚不在這兩包內。
+
+名稱歷史回歸先重現父Profile仍顯示舊名，再驗證同一session的名稱快照同步、不重設導覽／計數、舊Header防倒退與明確刷新採用新服務值。原版／備用字型各103項通過、14項有意略過，三平台lint、Linux build、19項來源解析通過；沒有追加WebView操作／裝置測試，整體目標仍未完成。
 
 ### 接續補全
 
