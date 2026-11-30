@@ -70,9 +70,11 @@ About 增量的原版／備用字型測試各 81 項通過、12 項有意略過�
 
 Display Name 增量的原版／備用字型各86項通過、12項有意略過；Linux／Windows／Android Clippy、原生 build 與19項來源解析通過。真實控制項覆蓋480／700／1440 dark／light、Unicode計數、Clear／輸入／取消、過期驗證、失敗輸入及 accepted result 後的共用名稱更新，不替換session或帳號ID。已重跑的3項公開 live contract 均因連線逾時失敗，不能算通過；原生Linux仍取得ProfilePlatform／穿戴／作品而保留Users請求錯誤，五張畫面確認錯誤／登入／Escape／返回Home，退出0，並不是登入後編輯器證據。先前biography版72d7b46的Windows／Android CI46279852834已通過，22張PNG、六個字型、兩個無專有字型包已核對；八張Profile／Followers圖為1張成功穿戴、5張429／Retry items、2張登入。dist更新至72d7b46，不含Display Name後續實作。原版照片入口#47005的相機／表情分支、username嵌入頁、實際登入寫入與平台政策仍未完成。
 
-目前 `dist/` 已更新至 Report 原始碼版40a7a73，包含先前的 biography／Display Name；[Windows／Android CI46344641855](https://github.com/BunProject/rsblox/actions/runs/46344641855) 兩個建置均已成功。兩個下載包與本地二進位的SHA-256已核對，Windows新授權檔以CRLF正規化後與來源一致，包內沒有獨立TTF／OTF檔；記錄為`profileReportBuildVerification`。依使用者要求不再追加WebView操作／實機測試，由使用者稍後在自己的裝置驗證。本輪未獨立檢查CI畫面，不以建置成功冒充檢舉送出或Windows輸入驗證；Android Report仍停用。
+Report 增量當時的 `dist/` 對應原始碼版40a7a73，包含先前的 biography／Display Name；[Windows／Android CI46344641855](https://github.com/BunProject/rsblox/actions/runs/46344641855) 兩個建置均已成功。兩個下載包與本地二進位的SHA-256已核對，Windows新授權檔以CRLF正規化後與來源一致，包內沒有獨立TTF／OTF檔；記錄為`profileReportBuildVerification`。依使用者要求不再追加WebView操作／實機測試，由使用者稍後在自己的裝置驗證。本輪未獨立檢查CI畫面，不以建置成功冒充檢舉送出或Windows輸入驗證；Android Report仍停用。
 
 穿戴商品詳情增量的原版／備用字型各95項通過、14項有意略過；控制項覆蓋480／700／1440 dark／light、Tab／Enter、巢狀返回、同人物創作者、快取重用、重新整理失敗及帳號／舊回應隔離。獨立 Asset contract 已取得實際 metadata 與420×420 CDN 圖片；Bundle contract 回HTTP429失敗。原生Linux已檢查訪客 Profile → cap詳情 → 創作者 → Escape回商品 →700px窄版 → Escape回主頁；首次驅動關閉逾時，修正X11同步後的另一次執行正常退出0，但該次主頁是429狀態。這些不是購買、完整Bundle端到端或Windows輸入證據；Profile及整體目標仍進行中，未追加WebView功能／實機測試。
+
+穿戴商品版77f86c0的 [Windows／Android CI46351293957](https://github.com/BunProject/rsblox/actions/runs/46351293957) 已成功；22張Windows PNG尺寸／雜湊／退出狀態、六個字型雜湊與兩個安裝包獨立核對，`dist/`及其checksum已更新至此原始碼版本。已檢查的八張Profile／Followers圖為兩張成功穿戴主頁、四張catalog429主頁、兩張登入入口；皆不是Windows點按或商品詳情E2E。記錄為`profileWornItemVerification`，保留Asset live通過／Bundle live失敗與WebView裝置驗證交接的限制。
 
 ### 接續補全
 
