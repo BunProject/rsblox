@@ -141,6 +141,13 @@ struct UniverseRef { universe_id: u64 }
 #[derive(Clone, Copy, Debug, Deserialize, serde::Serialize, PartialEq, Eq, Hash)]
 enum ItemType { Asset, Bundle }
 
+impl ItemType {
+    fn favorite_url(self, user: u64, id: u64) -> String {
+        let path = match self { Self::Asset => "assets", Self::Bundle => "bundles" };
+        format!("https://catalog.roblox.com/v1/favorites/users/{user}/{path}/{id}/favorite")
+    }
+}
+
 #[derive(Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct ItemRef { asset_id: u64, item_type: ItemType }
@@ -208,6 +215,14 @@ struct Wearing {
     items: Vec<Item>,
     requested: bool,
     loading: bool,
+    error: Option<String>,
+}
+
+#[derive(Default)]
+struct ItemFavorite {
+    value: Option<bool>,
+    loading: bool,
+    writing: bool,
     error: Option<String>,
 }
 
@@ -329,6 +344,7 @@ enum Event {
     NameSaved(u64, u64, Result<String>),
     Wearing(u64, Result<Vec<Item>>),
     Item(u64, Result<Box<Item>>),
+    ItemFavorite(u64, (ItemType, u64), Result<bool>),
     Featured(u64, Result<Vec<catalog::Experience>>),
     ItemImages(u64, Result<Vec<(crate::avatar_api::ImageKey, egui::ColorImage)>>),
     Portrait(Option<egui::ColorImage>),
@@ -362,6 +378,7 @@ pub(crate) struct Profile {
     item_visit: u64,
     item_loading: bool,
     item_error: Option<String>,
+    item_favorites: HashMap<(ItemType, u64), ItemFavorite>,
     featured: catalog::Feed,
     featured_requested: bool,
     featured_loading: bool,
@@ -408,6 +425,7 @@ impl Profile {
             editor: ProfileEditor::default(),
             component_ordering: Vec::new(), sections: Components::default(), wearing: Wearing::default(),
             item: None, item_history: Vec::new(), item_revision: 0, item_visit: 0, item_loading: false, item_error: None,
+            item_favorites: HashMap::new(),
             featured: catalog::Feed::new(offline), featured_requested: false, featured_loading: false, featured_error: None,
             item_images: HashMap::new(), item_images_requested: std::collections::HashSet::new(),
             item_images_loading: 0, item_images_error: None,
@@ -441,7 +459,7 @@ impl Profile {
     }
 
     pub fn busy(&self) -> bool {
-        self.item_loading || self.editor.loading || self.editor.name_validating || self.editor.name_due.is_some() || self.editor.saving || self.writing.is_some() || self.wearing.loading || self.featured_loading || self.featured.pending_images > 0 || self.item_images_loading > 0 || self.people_loading || self.people_images_loading > 0 || self.loading || self.header_loading || self.body_loading || self.portrait_loading || self.creations_loading || self.creations.pending_images > 0
+        self.item_favorites.values().any(|favorite| favorite.loading) || self.item_loading || self.editor.loading || self.editor.name_validating || self.editor.name_due.is_some() || self.editor.saving || self.writing.is_some() || self.wearing.loading || self.featured_loading || self.featured.pending_images > 0 || self.item_images_loading > 0 || self.people_loading || self.people_images_loading > 0 || self.loading || self.header_loading || self.body_loading || self.portrait_loading || self.creations_loading || self.creations.pending_images > 0
     }
 
     pub fn user_id(&self) -> Option<u64> { self.user }
@@ -474,6 +492,7 @@ impl Profile {
         self.action_notice = None;
         self.action_error = None;
         self.editor = ProfileEditor::default();
+        self.item_favorites.clear();
         self.component_ordering.clear();
         self.sections = Components::default();
         self.wearing = Wearing::default();
@@ -822,6 +841,7 @@ impl Profile {
         self.item_revision += 1;
         self.item_loading = !self.offline;
         self.item_error = None;
+        self.load_item_favorite(ctx, kind, id, None);
         if self.offline { return; }
         let (tx, ctx, revision, session) = (self.tx.clone(), ctx.clone(), self.item_revision, self.session.clone());
         std::thread::spawn(move || {
@@ -831,6 +851,28 @@ impl Profile {
             let _ = tx.send(Event::Item(revision, result));
             ctx.request_repaint();
         });
+    }
+
+    fn load_item_favorite(&mut self, ctx: &egui::Context, kind: ItemType, id: u64, desired: Option<bool>) -> Option<Action> {
+        if self.offline { return None; }
+        let Some(session) = self.session.clone() else { return Some(Action::Login); };
+        let favorite = self.item_favorites.entry((kind, id)).or_default();
+        if favorite.loading { return None; }
+        favorite.loading = true;
+        favorite.writing = desired.is_some();
+        favorite.error = None;
+        let (tx, ctx, generation) = (self.tx.clone(), ctx.clone(), self.account_generation);
+        std::thread::spawn(move || {
+            let url = kind.favorite_url(session.profile.id, id);
+            let result = match desired {
+                Some(true) => session.post(&url, &serde_json::json!({})).map(|_| true),
+                Some(false) => session.delete(&url).map(|_| false),
+                None => session.get::<Option<serde_json::Value>>(&url).map(|response| response.is_some()),
+            };
+            let _ = tx.send(Event::ItemFavorite(generation, (kind, id), result));
+            ctx.request_repaint();
+        });
+        None
     }
 
     fn load_wearing(&mut self, ctx: &egui::Context) {
@@ -1016,6 +1058,26 @@ impl Profile {
                     match result {
                         Ok(item) => self.item = Some(*item),
                         Err(error) => self.item_error = Some(error),
+                    }
+                }
+                Event::ItemFavorite(generation, key, result) => {
+                    if generation != self.account_generation { continue; }
+                    let favorite = self.item_favorites.get_mut(&key).unwrap();
+                    favorite.loading = false;
+                    let wrote = std::mem::take(&mut favorite.writing);
+                    match result {
+                        Ok(value) => {
+                            let previous = favorite.value.replace(value);
+                            if !wrote || previous == Some(value) { continue; }
+                            for item in self.item.iter_mut().chain(self.wearing.items.iter_mut())
+                                .chain(self.item_history.iter_mut().map(|(item, _)| item)) {
+                                if (item.item_type, item.id) != key { continue; }
+                                if let Some(count) = &mut item.favorite_count {
+                                    *count = match value { true => count.saturating_add(1), false => count.saturating_sub(1) };
+                                }
+                            }
+                        }
+                        Err(error) => favorite.error = Some(error),
                     }
                 }
                 Event::Wearing(generation, result) => {
@@ -1230,8 +1292,16 @@ impl Profile {
         if self.item_loading { ui.spinner(); }
         if let Some(error) = &self.item_error {
             ui.colored_label(ui.visuals().error_fg_color, error);
-            if ui.add_enabled(!self.offline && !self.item_loading, egui::Button::new("Retry item")).clicked() { self.load_item(ui.ctx(), kind, id); }
+            if ui.add_enabled(!self.offline && !self.item_loading && !self.item_favorites.get(&(kind, id)).is_some_and(|favorite| favorite.writing), egui::Button::new("Retry item")).clicked() { self.load_item(ui.ctx(), kind, id); }
         }
+        if self.session.is_some() && !self.item_favorites.contains_key(&(kind, id)) {
+            self.load_item_favorite(ui.ctx(), kind, id, None);
+        }
+        let favorite = self.item_favorites.get(&(kind, id));
+        let favorite_value = favorite.and_then(|favorite| favorite.value);
+        let favorite_loading = favorite.is_some_and(|favorite| favorite.loading);
+        let mut favorite_selected = false;
+        let mut favorite_retry = false;
         let Some(item) = &self.item else { return None; };
         let mut action = None;
         let mut selected = None;
@@ -1259,7 +1329,17 @@ impl Profile {
                 }
                 ui.add_space(16.0);
                 ui.label(style::bold(item.price_label(), 22.0));
-                if let Some(count) = item.favorite_count { ui.label(format!("{count} Favorites")); }
+                ui.horizontal_wrapped(|ui| {
+                    let label = match favorite_value { Some(true) => "Favorited", _ => "Favorite" };
+                    favorite_selected = ui.add_enabled(!self.offline && !self.item_loading && !favorite_loading
+                        && (self.session.is_none() || favorite_value.is_some()), egui::Button::new(label)).clicked();
+                    if let Some(count) = item.favorite_count { ui.label(format!("{count} Favorites")); }
+                    if favorite_loading { ui.spinner(); }
+                });
+                if let Some(error) = favorite.and_then(|favorite| favorite.error.as_deref()) {
+                    ui.colored_label(ui.visuals().error_fg_color, error);
+                    favorite_retry = ui.add_enabled(!self.offline && !favorite_loading, egui::Button::new("Retry favorite")).clicked();
+                }
                 ui.add_space(24.0);
                 ui.label(style::bold("Description", 18.0));
                 ui.label(match item.description.as_deref() {
@@ -1292,6 +1372,8 @@ impl Profile {
             self.item_images_error = None;
         }
         self.request_item_images(ui.ctx(), images);
+        if favorite_selected { action = self.load_item_favorite(ui.ctx(), kind, id, favorite_value.map(|value| !value)); }
+        if favorite_retry { self.load_item_favorite(ui.ctx(), kind, id, None); }
         if let Some((kind, id)) = selected { self.open_item(ui.ctx(), kind, id); }
         action
     }
@@ -1414,7 +1496,7 @@ impl Profile {
         let mut action = None;
         ui.horizontal(|ui| {
             if ui.add_enabled(!self.editor.saving, egui::Button::new("‹ Back")).clicked() { action = Some(Action::Back); }
-            if ui.add_enabled(!self.offline && !self.loading && !self.item_loading && !self.editor.loading && !self.editor.saving && !matches!(self.tab, Tab::EditBio | Tab::EditDisplayName) && self.writing.is_none(), egui::Button::new("Refresh")).clicked() {
+            if ui.add_enabled(!self.offline && !self.loading && !self.item_loading && !self.item_favorites.values().any(|favorite| favorite.writing) && !self.editor.loading && !self.editor.saving && !matches!(self.tab, Tab::EditBio | Tab::EditDisplayName) && self.writing.is_none(), egui::Button::new("Refresh")).clicked() {
                 match self.tab {
                     Tab::EditProfile => self.load_bio(ui.ctx()),
                     Tab::Item(kind, id) => self.load_item(ui.ctx(), kind, id),
@@ -2475,6 +2557,155 @@ mod tests {
     fn catalog_fixture() -> Vec<Item> {
         let response: serde_json::Value = serde_json::from_str(include_str!("../tests/fixtures/profile-catalog-items.json")).unwrap();
         serde_json::from_value(response["data"].clone()).unwrap()
+    }
+
+    #[test]
+    fn item_favorite_controls_require_login_or_known_state_at_each_layout_and_theme() {
+        for width in [480.0, 700.0, 1440.0] {
+            for dark in [true, false] {
+                let ctx = egui::Context::default();
+                crate::style::install(&ctx);
+                ctx.set_visuals(match dark { true => egui::Visuals::dark(), false => egui::Visuals::light() });
+                let mut profile = Profile::new(true);
+                profile.user = Some(1);
+                profile.wearing.items = catalog_fixture();
+                profile.open_item(&ctx, ItemType::Asset, 607702162);
+                let key = (ItemType::Asset, 607702162);
+                profile.item_images_requested.insert(profile.item.as_ref().unwrap().image_key());
+                profile.offline = false;
+                assert!(matches!(click_profile(&mut profile, &ctx, width, "Favorite"), Some(Action::Login)));
+                assert!(profile.item_favorites.is_empty());
+                profile.session = Some(test_session());
+                profile.item_favorites.insert(key, ItemFavorite { error: Some("Could not read favorite status.".into()), ..Default::default() });
+                assert!(click_profile(&mut profile, &ctx, width, "Favorite").is_none());
+                assert!(profile.item_favorites[&key].value.is_none() && !profile.item_favorites[&key].loading);
+                profile.item_favorites.insert(key, ItemFavorite { value: Some(true), loading: true, writing: true, error: None });
+                assert!(click_profile(&mut profile, &ctx, width, "Favorited").is_none());
+                assert!(click_profile(&mut profile, &ctx, width, "Refresh").is_none());
+                assert_eq!(profile.item_favorites[&key].value, Some(true));
+                profile.offline = true;
+                profile.item_favorites.get_mut(&key).unwrap().loading = false;
+                profile.item_favorites.get_mut(&key).unwrap().writing = false;
+                assert!(click_profile(&mut profile, &ctx, width, "Favorited").is_none());
+                assert!(!profile.item_favorites[&key].writing);
+                let (_, output) = profile_frame(&mut profile, &ctx, width, Vec::new());
+                for shape in output.shapes {
+                    if let egui::Shape::Text(text) = shape.shape {
+                        assert!(text.pos.x + text.galley.size().x <= width + 1.0, "Favorite text overflows {width}: {}", text.galley.text());
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn item_favorite_guest_button_supports_tab_and_enter_without_querying_a_user() {
+        let ctx = egui::Context::default();
+        crate::style::install(&ctx);
+        let mut profile = Profile::new(true);
+        profile.wearing.items = catalog_fixture();
+        profile.open_item(&ctx, ItemType::Asset, 607702162);
+        profile.item_images_requested.insert(profile.item.as_ref().unwrap().image_key());
+        profile.offline = false;
+        profile_frame(&mut profile, &ctx, 1440.0, Vec::new());
+        for _ in 0..4 {
+            profile_frame(&mut profile, &ctx, 1440.0, vec![egui::Event::Key {
+                key: egui::Key::Tab, physical_key: None, pressed: true, repeat: false, modifiers: Default::default(),
+            }, egui::Event::Key {
+                key: egui::Key::Tab, physical_key: None, pressed: false, repeat: false, modifiers: Default::default(),
+            }]);
+        }
+        let (action, _) = profile_frame(&mut profile, &ctx, 1440.0, vec![egui::Event::Key {
+            key: egui::Key::Enter, physical_key: None, pressed: true, repeat: false, modifiers: Default::default(),
+        }]);
+        assert!(matches!(action, Some(Action::Login)));
+        assert!(profile.item_favorites.is_empty());
+    }
+
+    #[test]
+    fn item_favorite_only_accepted_writes_update_state_and_matching_cached_counts() {
+        let ctx = egui::Context::default();
+        let mut profile = Profile::new(true);
+        profile.wearing.items = catalog_fixture();
+        profile.open_item(&ctx, ItemType::Asset, 607702162);
+        let key = (ItemType::Asset, 607702162);
+        let count = profile.item.as_ref().unwrap().favorite_count.unwrap();
+        let bundle_count = profile.wearing.items.iter().find(|item| item.item_type == ItemType::Bundle).unwrap().favorite_count;
+        profile.item_favorites.insert(key, ItemFavorite { loading: true, ..Default::default() });
+        profile.tx.send(Event::ItemFavorite(profile.account_generation, key, Err("Roblox rejected this request (HTTP 404).".into()))).unwrap();
+        profile.poll(&ctx);
+        assert!(profile.item_favorites[&key].value.is_none());
+        assert!(profile.item_favorites[&key].error.as_deref().unwrap().contains("404"));
+        assert_eq!(profile.item.as_ref().unwrap().favorite_count, Some(count));
+        profile.item_favorites.insert(key, ItemFavorite { value: Some(false), loading: true, writing: true, error: None });
+        profile.tx.send(Event::ItemFavorite(profile.account_generation, key, Err("Roblox requires additional verification.".into()))).unwrap();
+        profile.poll(&ctx);
+        assert_eq!(profile.item_favorites[&key].value, Some(false));
+        assert!(!profile.item_favorites[&key].loading && !profile.item_favorites[&key].writing);
+        assert!(profile.item_favorites[&key].error.is_some());
+        assert_eq!(profile.item.as_ref().unwrap().favorite_count, Some(count));
+        for (value, expected) in [(true, count + 1), (false, count)] {
+            let previous = profile.item_favorites[&key].value;
+            profile.item_favorites.insert(key, ItemFavorite { value: previous, loading: true, writing: true, error: None });
+            profile.tx.send(Event::ItemFavorite(profile.account_generation, key, Ok(value))).unwrap();
+            profile.poll(&ctx);
+            assert_eq!(profile.item_favorites[&key].value, Some(value));
+            assert!(profile.item_favorites[&key].error.is_none());
+            assert_eq!(profile.item.as_ref().unwrap().favorite_count, Some(expected));
+            assert_eq!(profile.wearing.items.iter().find(|item| item.id == key.1).unwrap().favorite_count, Some(expected));
+            assert_eq!(profile.wearing.items.iter().find(|item| item.item_type == ItemType::Bundle).unwrap().favorite_count, bundle_count);
+        }
+        profile.item_favorites.get_mut(&key).unwrap().loading = true;
+        profile.tx.send(Event::ItemFavorite(profile.account_generation, key, Ok(true))).unwrap();
+        profile.poll(&ctx);
+        assert_eq!(profile.item_favorites[&key].value, Some(true));
+        assert_eq!(profile.item.as_ref().unwrap().favorite_count, Some(count));
+    }
+
+    #[test]
+    fn item_unfavorite_keeps_missing_counts_unknown_and_zero_counts_nonnegative() {
+        let ctx = egui::Context::default();
+        for count in [None, Some(0)] {
+            let mut profile = Profile::new(true);
+            profile.wearing.items = catalog_fixture();
+            profile.open_item(&ctx, ItemType::Asset, 607702162);
+            let key = (ItemType::Asset, 607702162);
+            profile.item.as_mut().unwrap().favorite_count = count;
+            profile.item_favorites.insert(key, ItemFavorite { value: Some(true), loading: true, writing: true, error: None });
+            profile.tx.send(Event::ItemFavorite(profile.account_generation, key, Ok(false))).unwrap();
+            profile.poll(&ctx);
+            assert_eq!(profile.item.as_ref().unwrap().favorite_count, count);
+            assert_eq!(profile.item_favorites[&key].value, Some(false));
+        }
+    }
+
+    #[test]
+    fn item_favorite_parent_results_survive_child_navigation_but_not_account_changes() {
+        let ctx = egui::Context::default();
+        let mut profile = Profile::new(true);
+        profile.wearing.items = catalog_fixture();
+        profile.open_item(&ctx, ItemType::Bundle, 192);
+        let key = (ItemType::Bundle, 192);
+        let count = profile.item.as_ref().unwrap().favorite_count.unwrap();
+        profile.item_favorites.insert(key, ItemFavorite { value: Some(false), loading: true, writing: true, error: None });
+        profile.open_item(&ctx, ItemType::Asset, 139607570);
+        profile.tx.send(Event::ItemFavorite(profile.account_generation, key, Ok(true))).unwrap();
+        profile.poll(&ctx);
+        assert_eq!(profile.tab, Tab::Item(ItemType::Asset, 139607570));
+        assert!(profile.close_drilldown());
+        assert_eq!(profile.item.as_ref().unwrap().favorite_count, Some(count + 1));
+        assert_eq!(profile.item_favorites[&key].value, Some(true));
+        let generation = profile.account_generation;
+        profile.sync_session(Some(test_session()));
+        for result in [Ok(false), Err("Old favorite failure".into())] {
+            profile.tx.send(Event::ItemFavorite(generation, key, result)).unwrap();
+        }
+        profile.poll(&ctx);
+        assert!(profile.item_favorites.is_empty() && profile.item_history.is_empty());
+        assert!(profile.item.is_none());
+        assert_eq!(profile.tab, Tab::About);
+        assert_eq!(ItemType::Asset.favorite_url(7, 192), "https://catalog.roblox.com/v1/favorites/users/7/assets/192/favorite");
+        assert_eq!(ItemType::Bundle.favorite_url(7, 192), "https://catalog.roblox.com/v1/favorites/users/7/bundles/192/favorite");
     }
 
     #[test]

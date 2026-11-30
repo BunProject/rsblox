@@ -164,6 +164,9 @@ impl RobloxSession {
     pub fn patch(&self, url: &str, body: &Value) -> Result<Value> {
         self.request("PATCH", url, Some(body))
     }
+    pub fn delete(&self, url: &str) -> Result<Value> {
+        self.request("DELETE", url, None)
+    }
 
     fn request(&self, method: &str, url: &str, body: Option<&Value>) -> Result<Value> {
         if !trusted_url(url) {
@@ -181,12 +184,16 @@ impl RobloxSession {
                 _ => {
                     let mut request = match method {
                         "PATCH" => self.agent.patch(url),
+                        "DELETE" => self.agent.delete(url).force_send_body(),
                         _ => self.agent.post(url),
                     }.header("Cookie", header.as_str());
                     if let Some(token) = &token {
                         request = request.header("X-CSRF-TOKEN", token);
                     }
-                    request.send_json(body.unwrap_or(&Value::Null))
+                    match body {
+                        Some(body) => request.send_json(body),
+                        None => request.send_empty(),
+                    }
                 }
             };
             let mut response = request.map_err(|_| {
@@ -489,7 +496,7 @@ mod tests {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let url = format!("http://{}/account", listener.local_addr().unwrap());
         let server = std::thread::spawn(move || {
-            for index in 0..4 {
+            for index in 0..7 {
                 let (mut stream, _) = listener.accept().unwrap();
                 let mut reader = BufReader::new(&stream);
                 let mut request = String::new();
@@ -505,9 +512,21 @@ mod tests {
                 let request = request.to_lowercase();
                 assert!(request.contains("cookie: .roblosecurity="));
                 if index == 3 { assert!(request.starts_with("patch ")); }
+                if index >= 4 {
+                    assert!(request.starts_with("delete "));
+                    assert!(body.is_empty());
+                    assert!(!request.contains("content-type:"));
+                }
                 let (status, headers, body) = match index {
                     0 => ("200 OK", "Set-Cookie: .ROBLOSECURITY=rotated-secret; Secure\r\n", r#"{"id":7,"name":"test","displayName":"Test"}"#),
                     1 => ("403 Forbidden", "x-csrf-token: csrf-test\r\n", "{}"),
+                    4 => ("403 Forbidden", "x-csrf-token: csrf-delete\r\n", "{}"),
+                    5 | 6 => {
+                        assert!(request.contains("x-csrf-token: csrf-delete"));
+                        assert!(request.contains(".roblosecurity=rotated-secret"));
+                        let body = match index { 5 => r#"{"success":true}"#, _ => r#"{"success":false}"# };
+                        ("200 OK", "", body)
+                    }
                     _ => {
                         assert!(request.contains("x-csrf-token: csrf-test"));
                         assert!(request.contains(".roblosecurity=rotated-secret"));
@@ -522,11 +541,14 @@ mod tests {
         assert!(!format!("{session:?}").contains("secret"));
         assert_eq!(session.post(&url, &json!({})).unwrap()["success"], true);
         assert_eq!(session.patch(&url, &json!({"name":"Test"})).unwrap()["success"], true);
+        assert_eq!(session.delete(&url).unwrap()["success"], true);
+        assert!(session.delete(&url).unwrap_err().contains("did not accept"));
+        assert!(session.delete("https://example.com/favorite").unwrap_err().contains("outside Roblox HTTPS"));
         session.revoke();
         assert!(session.get::<Value>(&url).unwrap_err().contains("signed out"));
         server.join().unwrap();
         let log = crate::diagnostics::snapshot();
-        for secret in ["initial-secret", "rotated-secret", "csrf-test"] { assert!(!log.contains(secret)); }
+        for secret in ["initial-secret", "rotated-secret", "csrf-test", "csrf-delete"] { assert!(!log.contains(secret)); }
     }
 
     #[test]

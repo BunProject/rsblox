@@ -47,6 +47,8 @@ Windows／Android 建置 [46232589302](https://github.com/BunProject/rsblox/acti
 - [x] 精選 Experiences 保留服務 universe 順序，連至站內遊戲詳情；View All 進入既有公開作品分頁，返回主內容時保留人物、分頁與捲動身分。
 - [x] 目前穿戴商品連至站內 Asset／Bundle 詳情，顯示實際描述、創作者、售價狀態和收藏數；已載入資料重用，重新整理失敗不清空成功內容。
 - [x] Bundle 內含商品可逐層進入；創作者 Profile、同人物連結與 Back／Escape 保留原商品／父 Bundle／主 Profile 的導覽及捲動身分，帳號切換清除舊資料。
+- [x] Asset／Bundle 收藏狀態使用目前帳號的原版 catalog GET，Favorite POST `{}`／Unfavorite bodyless DELETE 共用既有 HTTPS／CSRF／challenge 邊界；未知／載入中不寫入，訪客導向登入，失敗保留狀態，只有 accepted write 調整已知收藏數，巢狀歷史與帳號隔離有控制項／HTTP transport 回歸。
+- [ ] 以已授權帳號驗證收藏狀態讀取、增加／移除與實際權限；匿名 Asset favorite GET 實測401，不能算未收藏或成功讀取。
 - [ ] 完成 Bundle 詳情 loader 的成功服務／原生端到端驗證，以及 whole-avatar inspect、試穿、購買、收藏操作與原版政策；目前 Bundle 獨立 live contract 為 HTTP429 失敗，不視為通過。
 - [x] About 僅在服務實際提供元件時顯示其 description／joinDateTime，不再以獨立 Users biography 填補缺席元件。
 - [x] 對照原版兩行 biography 預覽、More → 站內 About 詳情頁；Back／Escape 先回主內容並還原捲動。詳情依序顯示 description、社交目標、名稱歷史與可用加入年份，實際控制項覆蓋缺席／空資料及帳號切換；社交目標沿用原版空 callback 的唯讀語意，不假造外部連結操作。
@@ -75,6 +77,8 @@ Report 增量當時的 `dist/` 對應原始碼版40a7a73，包含先前的 biogr
 穿戴商品詳情增量的原版／備用字型各95項通過、14項有意略過；控制項覆蓋480／700／1440 dark／light、Tab／Enter、巢狀返回、同人物創作者、快取重用、重新整理失敗及帳號／舊回應隔離。獨立 Asset contract 已取得實際 metadata 與420×420 CDN 圖片；Bundle contract 回HTTP429失敗。原生Linux已檢查訪客 Profile → cap詳情 → 創作者 → Escape回商品 →700px窄版 → Escape回主頁；首次驅動關閉逾時，修正X11同步後的另一次執行正常退出0，但該次主頁是429狀態。這些不是購買、完整Bundle端到端或Windows輸入證據；Profile及整體目標仍進行中，未追加WebView功能／實機測試。
 
 穿戴商品版77f86c0的 [Windows／Android CI46351293957](https://github.com/BunProject/rsblox/actions/runs/46351293957) 已成功；22張Windows PNG尺寸／雜湊／退出狀態、六個字型雜湊與兩個安裝包獨立核對，`dist/`及其checksum已更新至此原始碼版本。已檢查的八張Profile／Followers圖為兩張成功穿戴主頁、四張catalog429主頁、兩張登入入口；皆不是Windows點按或商品詳情E2E。記錄為`profileWornItemVerification`，保留Asset live通過／Bundle live失敗與WebView裝置驗證交接的限制。
+
+收藏增量依原版 #4759／#4763／#4766／#4771／#4775 接上同帳號 Asset／Bundle GET、POST及DELETE。原版／備用字型各100項通過、14項有意略過，三平台Clippy、Linux build及19項來源解析通過；真實loopback HTTP覆蓋DELETE空body、CSRF輪替、拒絕回應與遮蔽，不是Roblox登入寫入證據。原生Linux訪客從真實cap詳情按Favorite開啟登入、Escape關閉、700px版面與Escape返回主頁已檢查，正常退出0；PageDown沒有捲動窄版，因此不宣稱該圖證明鍵盤存取折線下控制項。收藏登入後服務驗證及Profile其餘主要內容仍未完成；目前已核對的安裝包仍為前述77f86c0。
 
 ### 接續補全
 
