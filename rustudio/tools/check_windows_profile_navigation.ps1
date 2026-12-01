@@ -15,6 +15,29 @@ public static class ProfileInput {
     [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
     [DllImport("user32.dll")] public static extern void mouse_event(uint flags, uint x, uint y, int data, UIntPtr extra);
     [DllImport("user32.dll")] public static extern void keybd_event(byte key, byte scan, uint flags, UIntPtr extra);
+    [DllImport("user32.dll")] public static extern bool EnumWindows(EnumProc callback, IntPtr parameter);
+    [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr window, out uint process);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetWindowText(IntPtr window, System.Text.StringBuilder text, int length);
+    [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr window);
+    [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr window, int command);
+    [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr window, uint message, IntPtr wparam, IntPtr lparam);
+    public delegate bool EnumProc(IntPtr window, IntPtr parameter);
+    public sealed class NativeWindow { public IntPtr Handle; public string Title; public int Width, Height; public bool Visible; }
+    public static NativeWindow[] WindowsForProcess(uint process) {
+        var windows = new System.Collections.Generic.List<NativeWindow>();
+        EnumWindows(delegate(IntPtr window, IntPtr parameter) {
+            uint owner;
+            GetWindowThreadProcessId(window, out owner);
+            if (owner != process) return true;
+            var text = new System.Text.StringBuilder(256);
+            GetWindowText(window, text, text.Capacity);
+            Rect rect;
+            GetClientRect(window, out rect);
+            windows.Add(new NativeWindow { Handle = window, Title = text.ToString(), Width = rect.Right - rect.Left, Height = rect.Bottom - rect.Top, Visible = IsWindowVisible(window) });
+            return true;
+        }, IntPtr.Zero);
+        return windows.ToArray();
+    }
 }
 '@
 [void][ProfileInput]::SetProcessDPIAware()
@@ -165,17 +188,23 @@ function Invoke-ProfileNavigation {
 try {
     $process = Start-Process -FilePath $exe -WorkingDirectory $project -ArgumentList @('--profile', '1', '--theme', 'dark', '--size', '700x600') -RedirectStandardOutput (Join-Path $output 'app.stdout.log') -RedirectStandardError (Join-Path $output 'app.stderr.log') -PassThru
     $null = $process.Handle
-    $deadline = [DateTime]::UtcNow.AddSeconds(15)
+    $deadline = [DateTime]::UtcNow.AddSeconds(30)
     while ($window -eq [IntPtr]::Zero -and [DateTime]::UtcNow -lt $deadline) {
         if ($process.HasExited) { throw "rsblox exited before showing its window: $($process.ExitCode)." }
-        $process.Refresh()
-        $window = $process.MainWindowHandle
+        $candidate = [ProfileInput]::WindowsForProcess($process.Id) | Where-Object { $_.Title -eq 'rsblox' -and $_.Visible } | Select-Object -First 1
+        if ($null -ne $candidate) {
+            [void][ProfileInput]::ShowWindow($candidate.Handle, 9)
+            $client = [ProfileInput+Rect]::new()
+            if ([ProfileInput]::GetClientRect($candidate.Handle, [ref]$client) -and $client.Right -gt 0 -and $client.Bottom -gt 0) { $window = $candidate.Handle }
+        }
         Start-Sleep -Milliseconds 200
     }
+    [ProfileInput]::WindowsForProcess($process.Id) | ConvertTo-Json -Depth 4 | Set-Content -Encoding UTF8 (Join-Path $output 'native-windows.json')
     if ($window -eq [IntPtr]::Zero) { throw 'The native rsblox window did not appear.' }
     [void][ProfileInput]::SetWindowPos($window, [IntPtr]::Zero, 0, 0, 0, 0, 0x0005)
     [void][ProfileInput]::SetForegroundWindow($window)
     Start-Sleep -Milliseconds 500
+    Save-Frame 'initial-window'
     $automationRoot = [System.Windows.Automation.AutomationElement]::FromHandle($window)
     Invoke-ProfileNavigation
 } catch {
@@ -183,18 +212,19 @@ try {
     throw
 } finally {
     if ($null -ne $process -and !$process.HasExited) {
-        [void]$process.CloseMainWindow()
+        if ($window -ne [IntPtr]::Zero) { [void][ProfileInput]::PostMessage($window, 0x0010, [IntPtr]::Zero, [IntPtr]::Zero) }
+        if ($window -eq [IntPtr]::Zero) { [void]$process.CloseMainWindow() }
         if (!$process.WaitForExit(20000)) {
             $process.Kill()
             $process.WaitForExit()
             $report.status = 'failed'
-            $report.reason = 'The native application did not close normally.'
+            $report.reason = "$($report.reason) The native application did not close normally."
         }
     }
     if ($null -ne $process) {
         $process.WaitForExit()
         $report.exitCode = $process.ExitCode
-        if ($process.ExitCode -ne 0) { $report.status = 'failed'; $report.reason = "Native exit code: $($process.ExitCode)." }
+        if ($process.ExitCode -ne 0) { $report.status = 'failed'; $report.reason = "$($report.reason) Native exit code: $($process.ExitCode)." }
         $process.Dispose()
     }
     $env:RSBLOX_FONT_DIR = $previousFonts
