@@ -16,9 +16,15 @@
 
 桌面啟用既有 eframe AccessKit，遊戲卡提供實際名稱與 Button 語意及鍵盤焦點，以供 Windows UI Automation 取得控制項而非猜點按座標。新增訪客 Profile → Rocket Arena → Servers → 使用者創作者 Profile → 公開 Avatar 2D → Escape 逐層返回的 Windows 實體滑鼠／鍵盤流程與圖像／結果紀錄；公開來源前置資料缺失明記 inconclusive，不把啟動畫面、編譯或腳本存在當成流程通過。這不是原版 Windows runtime 的逐像素比較，也不新增 WebView 操作／裝置測試。
 
-本機原版／備用字型各122項通過、15項有意略過；Linux／Windows all-target 與 Android arm64 library Clippy、Linux雙 binary 建置、19項來源解析測試通過。新工具 help 與空值拒絕實際執行通過；env 格式／實際檔案讀取／錯誤不含憑證／過期匯入事件／離線隔離及原生語意樹有直接回歸。有效帳號身份及 Profile 兩分割已取得實際唯讀服務證據；Windows 新點按流程、新交付套件與原生登入／真實寫入仍待對應執行證據，不用這些本機檢查冒充。
+本機原版／備用字型各124項通過、15項有意略過；Linux／Windows all-target 與 Android arm64 library Clippy、Linux雙 binary 建置、19項來源解析測試通過。新工具 help 與空值拒絕實際執行通過；env 格式／實際檔案讀取／錯誤不含憑證／過期匯入事件／離線隔離及原生語意樹有直接回歸。有效帳號身份及 Profile 兩分割已取得實際唯讀服務證據；Windows 新點按流程、新交付套件與原生登入／真實寫入仍待對應執行證據，不用這些本機檢查冒充。
 
-已授權原生 Linux 啟動另取得非空 About、穿戴資料／圖片及 populated Following 列表；僅算指定路由啟動畫面，不算點按／返回／分頁／跨帳號端到端。實際資料揭露 games API description 為 null，以及匿名受限作品的 id/root0／genre null placeholder：已修正 catalog／detail 入口 nullable 型別，Profile 精選與詳情 metadata 改沿用目前已授權 session，匿名仍不虛構受限作品，詳情拒絕 root0。換帳號清除 actor-scoped metadata／圖片／列表／游標／收藏，舊 channel 丟棄並以新檢視者重載，保留 route／tab／scroll 身分。修正前兩個 description 回歸確實失敗，修正後批次及詳情／帳號清除測試通過；原生現有三張作品卡不再整組解析失敗。作品縮圖在該啟動畫面仍 loading／unavailable，非拉丁標題仍有缺字，皆未冒充已完成；私人人物資料／原始 PNG 只留本機忽略目錄。
+已授權原生 Linux 啟動另取得非空 About、穿戴資料／圖片及 populated Following 列表；僅算指定路由啟動畫面，不算點按／返回／分頁／跨帳號端到端。實際資料揭露 games API description 為 null，以及匿名受限作品的 id/root0／genre null placeholder：已修正 catalog／detail 入口 nullable 型別，Profile 精選與詳情 metadata 改沿用目前已授權 session，匿名仍不虛構受限作品，詳情拒絕 root0。換帳號清除 actor-scoped metadata／圖片／列表／游標／收藏，舊 channel 丟棄並以新檢視者重載，保留 route／tab／scroll 身分。修正前兩個 description 回歸確實失敗，修正後批次及詳情／帳號清除測試通過；原生現有三張作品卡不再整組解析失敗。該畫面的暗色 Roblox 標誌起初被誤判為 loading／unavailable；後續實際 icons 回應為 Completed，下載的420px CDN 圖確認是服務提供的預設作品圖，不是自訂作品圖片或完整圖片政策驗證。非拉丁標題仍有缺字；私人人物資料／原始 PNG 只留本機忽略目錄。
+
+後續已實際以 Linux 滑鼠／Escape 操作自己的 Following → 他人 Profile → 公開 Avatar 2D → 返回，再讀取他人的 Connections、捲動並點 Load more。追加後舊可見列區域逐像素不變，新列出現在其下方；返回順序恢復到他人主頁、自己的 Following、自己的主頁，服務停用的 Followers 點按不導覽。首次 helper 後續因非原子命令檔競爭中止，不能算全程正常退出；已改用原子發送。這不代表三種列表全政策／跨帳號或寫入完成。
+
+另補上實際服務提供、先前被略過的 EditAppearance／subActions：Edit Avatar 回到自己的 editor，Switch Avatar 進既有 Characters，保留自己的草稿／avatar／rules／generation；依服務順序顯示選單，未知項不顯示，disabledReason 停用，缺席／null subActions 不使整份回應失敗，不再重複自己的 Edit Avatar 入口。Edit Emotes／Edit Background 保持停用，真實操作與原版 chooser／sheet 仍待完成。新回歸修正前確實失敗；124項與跨平台 Clippy 通過。另一實際已授權 Linux 流程已點 Edit Appearance → Switch Avatar → Characters → Escape 回同一 Profile 並正常關閉0；其二進位早於最後 optional/null schema 調整。未套用角色／寫入帳號，3D 仍 HTTP403，不能宣稱 Avatar 完整可用。
+
+Windows run46653921056 兩個建置成功，正確700×600原生視窗／真實遊戲卡點按／退出0已成立，但創作者 Hyperlink 查找仍為 inconclusive；畫面實際已有 By Roblox，不能當成完整導覽成功。下一次 run46657298968 的診斷又因 .NET 未提供 ProviderDescriptionProperty 失敗，已移除該非必要欄位，保留角色／實體輸入／退出斷言，等待實際樹資料定位問題。
 
 ### 當前執行項目：社交列表與連續瀏覽
 
@@ -41,6 +47,8 @@ Windows／Android 建置 [46232589302](https://github.com/BunProject/rsblox/acti
 - [x] 接上 `isFriendsCountEnabled`／`isFollowersCountEnabled`／`isFollowingsCountEnabled`：明確 false 禁止點按，未知 header 顯示 `—` 並停用；依原版 #47143，缺席 enabled key 才採用 true。額外平台政策／變體仍需後續對照。
 - [ ] 依原版與服務共同允許的 Actions／contextual 操作接上真實行為、登入入口、不可用與確認狀態；不把單一 compiled flag 或服務 action 字串當成所有執行變體的證明。
 - [x] 依實際 Actions 順序呈現主要按鈕與 contextual 選單；入口接受實測的平面／分組清單，未知動作不冒充可用控制項。
+- [x] 接上實際 EditAppearance／optional subActions 選單與 disabledReason：依服務順序，Edit Avatar 沿用自己的 editor，Switch Avatar 進既有 Characters；保留自己的草稿與既有 Profile 返回，未知項不顯示，不重複本人入口。
+- [ ] 補全 Edit Emotes／Edit Background 的實際目的頁與操作、Switch Avatar 原版 chooser／sheet／權限，以及已授權角色套用；目前前兩項停用，Characters 導覽不代表已套用角色。
 - [x] 接上請求、接受／忽略／移除、封鎖／解除封鎖的實際 session API 路徑；Profile 的 request origin 為 UserProfile，Connections 搜尋保留 PlayerSearch。
 - [x] 寫入期間停用重複操作與重新整理；僅在 API 成功後顯示成功並重取 Profile，切換帳號清除並丟棄舊成功／失敗回應。
 - [x] 未登入操作開啟既有登入視窗；Block 先確認，Cancel／Escape 不寫入且不離開 Profile；Pending／CannotAddFriend 保持停用，自己的 Avatar 入口不重複且保留各分頁導覽。

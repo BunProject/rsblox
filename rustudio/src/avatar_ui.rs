@@ -96,6 +96,12 @@ impl AvatarEditor {
         }
     }
 
+    pub fn open_characters(&mut self) {
+        self.category = Category::Characters;
+        self.search.clear();
+        self.asset_type = 0;
+    }
+
     pub fn sync_session(&mut self, ctx: &egui::Context, session: Option<Arc<RobloxSession>>) {
         if matches!((&self.session, &session), (Some(old), Some(new)) if Arc::ptr_eq(old, new))
             || (self.session.is_none() && session.is_none()) { return }

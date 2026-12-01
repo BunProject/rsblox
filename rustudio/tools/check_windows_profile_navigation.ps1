@@ -66,7 +66,7 @@ function Save-Tree {
     $nodes = @($automationRoot) + @($elements | Select-Object -First 400)
     $nodes | ForEach-Object {
         $node = $_.Current
-        @{ name = $node.Name; role = $node.ControlType.ProgrammaticName; framework = $node.FrameworkId; handle = $node.NativeWindowHandle; bounds = $node.BoundingRectangle.ToString(); provider = $_.GetCurrentPropertyValue([System.Windows.Automation.AutomationElement]::ProviderDescriptionProperty) }
+        @{ name = $node.Name; role = $node.ControlType.ProgrammaticName; framework = $node.FrameworkId; handle = $node.NativeWindowHandle; bounds = $node.BoundingRectangle.ToString() }
     } | ConvertTo-Json -Depth 4 | Set-Content -Encoding UTF8 (Join-Path $output 'automation-tree.json')
 }
 

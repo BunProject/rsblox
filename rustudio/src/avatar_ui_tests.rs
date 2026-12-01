@@ -94,3 +94,27 @@ fn saving_characters_or_a_partial_failure_preserves_the_draft() {
     assert!(!editor.dirty());
     assert!(editor.error.is_none());
 }
+
+#[test]
+fn profile_switch_avatar_opens_characters_without_discarding_the_own_draft() {
+    let mut editor = AvatarEditor::new(true);
+    let (avatar, rules) = crate::avatar_api::tests::fixture();
+    let mut draft = avatar.clone();
+    draft.scales.insert("height".into(), 0.95);
+    editor.user_id = Some(7);
+    editor.avatar = Some(avatar.clone());
+    editor.draft = Some(draft.clone());
+    editor.rules = Some(rules);
+    editor.generation = 9;
+    editor.search = "previous filter".into();
+    editor.asset_type = 41;
+    editor.open_characters();
+    assert_eq!(editor.category, Category::Characters);
+    assert!(editor.search.is_empty());
+    assert_eq!(editor.asset_type, 0);
+    assert_eq!(editor.user_id, Some(7));
+    assert_eq!(editor.generation, 9);
+    assert_eq!(editor.avatar.as_ref(), Some(&avatar));
+    assert_eq!(editor.draft.as_ref(), Some(&draft));
+    assert!(editor.dirty() && editor.rules.is_some());
+}

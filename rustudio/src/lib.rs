@@ -675,6 +675,11 @@ impl ClientApp {
                     self.go(Page::Username);
                     self.web_report = Some(web_report::ProfileBrowser::new(web_report::Purpose::Username, self.account.session.as_ref().unwrap().clone()));
                 }
+                Some(profile::Action::SwitchAvatar) => {
+                    self.avatar.open_characters();
+                    self.go(Page::Avatar);
+                    self.avatar_from_profile = true;
+                }
                 Some(profile::Action::Avatar(user)) => {
                     if self.account.session.as_ref().is_some_and(|session| session.profile.id == user) {
                         self.go(Page::Avatar);

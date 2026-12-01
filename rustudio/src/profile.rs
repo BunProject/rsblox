@@ -52,13 +52,18 @@ struct ProfileActions { buttons: Vec<ActionButton>, contextual: ContextualAction
 enum ContextualActions { Flat(Vec<ProfileAction>), Grouped(Vec<Vec<ProfileAction>>) }
 
 #[derive(Clone, Deserialize)]
-struct ActionButton { #[serde(rename = "type")] action: ProfileAction }
+#[serde(rename_all = "camelCase")]
+struct ActionButton {
+    #[serde(rename = "type")] action: ProfileAction,
+    sub_actions: Option<Vec<ProfileAction>>,
+    disabled_reason: Option<String>,
+}
 
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
 enum ProfileAction {
     AddFriend, AcceptFriendRequest, IgnoreFriendRequest, Unfriend, Block, Unblock,
     PendingFriendRequest, CannotAddFriend, EditAvatar, EditProfile, EditAlias, Report, Chat,
-    Follow, Unfollow,
+    Follow, Unfollow, EditAppearance, EditEmotes, SwitchAvatar, EditBackground,
     #[serde(other)] Other,
 }
 
@@ -74,6 +79,10 @@ impl ProfileAction {
             Self::PendingFriendRequest => "Pending",
             Self::EditAvatar => "Edit Avatar",
             Self::EditProfile => "Edit Profile",
+            Self::EditAppearance => "Edit Appearance",
+            Self::EditEmotes => "Edit Emotes",
+            Self::SwitchAvatar => "Switch Avatar",
+            Self::EditBackground => "Edit Background",
             Self::Report => "Report",
             Self::EditAlias => "Customize name",
             Self::Chat => "Chat",
@@ -81,9 +90,12 @@ impl ProfileAction {
         })
     }
 
-    fn enabled(self) -> bool {
-        matches!(self, Self::AddFriend | Self::AcceptFriendRequest | Self::IgnoreFriendRequest
-            | Self::Unfriend | Self::Block | Self::Unblock | Self::EditAvatar | Self::EditProfile | Self::EditAlias) || (self == Self::Report && cfg!(not(target_os = "android")))
+    fn enabled(self, can_edit: bool, can_alias: bool) -> bool {
+        let supported = matches!(self, Self::AddFriend | Self::AcceptFriendRequest | Self::IgnoreFriendRequest
+            | Self::Unfriend | Self::Block | Self::Unblock | Self::EditAvatar | Self::EditProfile | Self::EditAlias | Self::SwitchAvatar)
+            || (self == Self::Report && cfg!(not(target_os = "android")));
+        supported && (!matches!(self, Self::EditAvatar | Self::EditProfile | Self::SwitchAvatar) || can_edit)
+            && (self != Self::EditAlias || can_alias)
     }
 
     fn notice(self) -> &'static str {
@@ -386,6 +398,7 @@ enum Tab { About, AboutDetails, EditProfile, EditBio, EditDisplayName, Creations
 
 pub(crate) enum Action {
     Back, Avatar(u64), Experience(u64), Profile(u64), Login,
+    SwitchAvatar,
     #[cfg(not(target_os = "android"))] Report(u64),
     #[cfg(not(target_os = "android"))] Username,
 }
@@ -794,6 +807,7 @@ impl Profile {
         #[cfg(not(target_os = "android"))]
         if action == ProfileAction::Report { return Some(Action::Report(self.user.unwrap())); }
         if action == ProfileAction::EditAvatar { return Some(Action::Avatar(self.user.unwrap())); }
+        if action == ProfileAction::SwitchAvatar { return Some(Action::SwitchAvatar); }
         if action == ProfileAction::EditProfile {
             self.tab = Tab::EditProfile;
             self.load_bio(ctx);
@@ -813,14 +827,29 @@ impl Profile {
         let can_alias = self.session.as_ref().is_none_or(|session| Some(session.profile.id) != self.user);
         ui.horizontal_wrapped(|ui| {
             for button in actions.buttons {
+                let sub_actions = button.sub_actions.unwrap_or_default();
                 let Some(label) = button.action.label() else { continue; };
                 let control = match button.action {
-                    ProfileAction::AddFriend | ProfileAction::AcceptFriendRequest => egui::Button::new(RichText::new(label).color(style::TEXT)).fill(style::BLUE),
+                    ProfileAction::AddFriend | ProfileAction::AcceptFriendRequest | ProfileAction::EditAppearance => egui::Button::new(RichText::new(label).color(style::TEXT)).fill(style::BLUE),
                     _ => egui::Button::new(label),
                 };
-                if ui.add_enabled(enabled && button.action.enabled() && (button.action != ProfileAction::EditProfile || can_edit) && (button.action != ProfileAction::EditAlias || can_alias), control.min_size(Vec2::new(120.0, 36.0))).clicked() {
-                    selected = Some(button.action);
+                let button_enabled = enabled && button.disabled_reason.is_none()
+                    && (button.action.enabled(can_edit, can_alias)
+                        || (button.action == ProfileAction::EditAppearance && can_edit && sub_actions.iter().any(|action| action.label().is_some())));
+                let response = ui.add_enabled(button_enabled, control.min_size(Vec2::new(120.0, 36.0)));
+                if button.action == ProfileAction::EditAppearance {
+                    egui::Popup::menu(&response).show(|ui| {
+                        for action in sub_actions {
+                            let Some(label) = action.label() else { continue; };
+                            if ui.add_enabled(button_enabled && action.enabled(can_edit, can_alias), egui::Button::new(label)).clicked() {
+                                selected = Some(action);
+                                ui.close();
+                            }
+                        }
+                    });
+                    continue;
                 }
+                if response.clicked() { selected = Some(button.action); }
             }
             let groups: Vec<Vec<_>> = match actions.contextual {
                 ContextualActions::Flat(actions) => vec![actions], ContextualActions::Grouped(groups) => groups,
@@ -834,7 +863,7 @@ impl Profile {
                     for (index, group) in groups.iter().enumerate() {
                         if index > 0 { ui.separator(); }
                         for action in group {
-                            if ui.add_enabled(enabled && action.enabled() && (*action != ProfileAction::EditProfile || can_edit) && (*action != ProfileAction::EditAlias || can_alias), egui::Button::new(action.label().unwrap())).clicked() {
+                            if ui.add_enabled(enabled && action.enabled(can_edit, can_alias), egui::Button::new(action.label().unwrap())).clicked() {
                                 selected = Some(*action);
                                 ui.close();
                             }
@@ -1666,7 +1695,9 @@ impl Profile {
                 let label = match session.is_some_and(|session| session.profile.id == user) {
                     true => "Edit Avatar", false => "View Avatar",
                 };
-                let in_actions = self.tab == Tab::About && self.component_ordering.contains(&Component::Actions) && self.sections.actions.as_ref().is_some_and(|actions| actions.buttons.iter().any(|button| button.action == ProfileAction::EditAvatar));
+                let in_actions = self.tab == Tab::About && self.component_ordering.contains(&Component::Actions)
+                    && self.sections.actions.as_ref().is_some_and(|actions| actions.buttons.iter().any(|button|
+                        button.action == ProfileAction::EditAvatar || (button.action == ProfileAction::EditAppearance && button.sub_actions.as_ref().is_some_and(|actions| actions.contains(&ProfileAction::EditAvatar)))));
                 if (label != "Edit Avatar" || !in_actions) && ui.button(label).clicked() { action = Some(Action::Avatar(user)); }
             });
         });
@@ -2051,6 +2082,46 @@ mod tests {
         profile_frame(profile, ctx, width, events(false)).0
     }
 
+    #[test]
+    fn appearance_subactions_and_disabled_service_buttons_keep_their_actual_behavior() {
+        let ctx = egui::Context::default();
+        crate::style::install(&ctx);
+        let mut profile = Profile::new(true);
+        profile.open(&ctx, 7);
+        profile.offline = false;
+        profile.session = Some(test_session());
+        profile.component_ordering = vec![Component::Actions];
+        profile.sections.actions = Some(serde_json::from_value(serde_json::json!({
+            "buttons":[{"type":"EditAppearance","subActions":["EditAvatar","EditEmotes","SwitchAvatar","EditBackground","UnknownAction"]}],
+            "contextual":[]
+        })).unwrap());
+        click_profile(&mut profile, &ctx, 700.0, "Edit Appearance");
+        let (_, output) = profile_frame(&mut profile, &ctx, 700.0, Vec::new());
+        let labels: Vec<_> = output.shapes.iter().filter_map(|shape| match &shape.shape {
+            egui::Shape::Text(text) => Some(text.galley.text()), _ => None,
+        }).collect();
+        assert!(labels.contains(&"Edit Avatar") && labels.contains(&"Edit Emotes") && labels.contains(&"Switch Avatar") && labels.contains(&"Edit Background"));
+        assert!(!labels.contains(&"UnknownAction"));
+        assert!(click_profile(&mut profile, &ctx, 700.0, "Edit Emotes").is_none());
+        assert!(profile.writing.is_none() && profile.tab == Tab::About);
+        egui::Popup::close_all(&ctx);
+        click_profile(&mut profile, &ctx, 700.0, "Edit Appearance");
+        assert!(matches!(click_profile(&mut profile, &ctx, 700.0, "Switch Avatar"), Some(Action::SwitchAvatar)));
+        click_profile(&mut profile, &ctx, 700.0, "Edit Appearance");
+        assert!(matches!(click_profile(&mut profile, &ctx, 700.0, "Edit Avatar"), Some(Action::Avatar(7))));
+        click_profile(&mut profile, &ctx, 700.0, "Edit Appearance");
+        assert!(click_profile(&mut profile, &ctx, 700.0, "Edit Background").is_none());
+        assert!(profile.writing.is_none());
+        egui::Popup::close_all(&ctx);
+        profile.session = None;
+        profile.sections.actions = Some(serde_json::from_value(serde_json::json!({
+            "buttons":[{"type":"AddFriend","subActions":null,"disabledReason":"Unavailable"}],"contextual":[]
+        })).unwrap());
+        assert!(click_profile(&mut profile, &ctx, 700.0, "Connect").is_none());
+        profile.sections.actions.as_mut().unwrap().buttons[0].disabled_reason = None;
+        assert!(matches!(click_profile(&mut profile, &ctx, 700.0, "Connect"), Some(Action::Login)));
+    }
+
     fn test_session() -> Arc<RobloxSession> {
         use std::io::{BufRead, BufReader, Write};
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
@@ -2233,7 +2304,7 @@ mod tests {
                 profile.sections.about = Some(serde_json::from_value(serde_json::json!({"description":"Retained biography"})).unwrap());
                 profile.sections.currently_wearing = Some(CurrentlyWearing { assets: Vec::new() });
                 profile.sections.experiences = Some(FeaturedExperiences { experiences: Vec::new() });
-                profile.sections.actions = Some(ProfileActions { buttons: vec![ActionButton { action: ProfileAction::AddFriend }], contextual: ContextualActions::Flat(Vec::new()) });
+                profile.sections.actions = Some(ProfileActions { buttons: vec![ActionButton { action: ProfileAction::AddFriend, sub_actions: None, disabled_reason: None }], contextual: ContextualActions::Flat(Vec::new()) });
                 profile.component_ordering.insert(1, Component::Actions);
                 profile.wearing.items = catalog_fixture();
                 profile.wearing.requested = true;
@@ -2583,7 +2654,7 @@ mod tests {
         guest.header_requested = true;
         guest.offline = false;
         guest.component_ordering = vec![Component::Actions];
-        guest.sections.actions = Some(ProfileActions { buttons: vec![ActionButton { action: ProfileAction::EditAlias }], contextual: ContextualActions::Flat(Vec::new()) });
+        guest.sections.actions = Some(ProfileActions { buttons: vec![ActionButton { action: ProfileAction::EditAlias, sub_actions: None, disabled_reason: None }], contextual: ContextualActions::Flat(Vec::new()) });
         click_profile(&mut guest, &ctx, 700.0, "Customize name");
         assert!(!guest.alias_open);
     }
@@ -2730,12 +2801,12 @@ mod tests {
         let mut profile = Profile::new(true);
         profile.open(&ctx, 1);
         profile.component_ordering = vec![Component::Actions];
-        profile.sections.actions = Some(ProfileActions { buttons: vec![ActionButton { action: ProfileAction::EditProfile }], contextual: ContextualActions::Flat(Vec::new()) });
+        profile.sections.actions = Some(ProfileActions { buttons: vec![ActionButton { action: ProfileAction::EditProfile, sub_actions: None, disabled_reason: None }], contextual: ContextualActions::Flat(Vec::new()) });
         profile.offline = false;
         assert!(matches!(click_profile(&mut profile, &ctx, 700.0, "Edit Profile"), Some(Action::Login)));
         profile.sync_session(Some(test_session()));
         profile.component_ordering = vec![Component::Actions];
-        profile.sections.actions = Some(ProfileActions { buttons: vec![ActionButton { action: ProfileAction::EditProfile }], contextual: ContextualActions::Flat(Vec::new()) });
+        profile.sections.actions = Some(ProfileActions { buttons: vec![ActionButton { action: ProfileAction::EditProfile, sub_actions: None, disabled_reason: None }], contextual: ContextualActions::Flat(Vec::new()) });
         assert!(click_profile(&mut profile, &ctx, 700.0, "Edit Profile").is_none());
         assert_eq!(profile.tab, Tab::About);
         profile.offline = true;
