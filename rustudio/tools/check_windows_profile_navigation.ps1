@@ -159,6 +159,8 @@ function Invoke-ProfileNavigation {
     if ($null -eq (Wait-Control ([string][char]0x2039 + '  Back'))) { throw 'The real game-card click did not open experience details.' }
     if ($null -eq (Wait-Control 'By Roblox' 45 ([System.Windows.Automation.ControlType]::Hyperlink))) {
         Save-Frame 'creator-unavailable'
+        Save-Tree
+        if ($null -ne (Find-Control 'By Roblox')) { throw 'The creator is present, but its UI Automation role is not Hyperlink.' }
         $report.status = 'inconclusive'
         $report.reason = 'The experience opened, but Roblox did not provide the expected User creator. No creator or return-flow success is claimed.'
         return
