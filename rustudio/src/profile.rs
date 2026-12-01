@@ -1185,9 +1185,9 @@ impl Profile {
         self.featured_loading = true;
         self.featured_error = None;
         let ids: Vec<_> = self.sections.experiences.as_ref().unwrap().experiences.iter().map(|game| game.universe_id).collect();
-        let (tx, ctx, generation) = (self.tx.clone(), ctx.clone(), self.account_generation);
+        let (tx, ctx, generation, session) = (self.tx.clone(), ctx.clone(), self.account_generation, self.session.clone());
         std::thread::spawn(move || {
-            let _ = tx.send(Event::Featured(generation, catalog::experiences(&ids)));
+            let _ = tx.send(Event::Featured(generation, catalog::experiences(&ids, session.as_deref())));
             ctx.request_repaint();
         });
     }
@@ -4049,7 +4049,7 @@ mod tests {
         assert!(items.iter().all(|item| references.iter().any(|reference| reference.asset_id == item.id && reference.item_type == item.item_type)));
         assert!(items.windows(2).all(|pair| Item::compare_worn(&pair[0], &pair[1]).is_le()));
         let ids: Vec<_> = platform.components.experiences.unwrap().experiences.iter().rev().map(|game| game.universe_id).collect();
-        let games = catalog::experiences(&ids).unwrap();
+        let games = catalog::experiences(&ids, None).unwrap();
         assert!(!games.is_empty());
         assert_eq!(games.iter().map(|game| game.universe_id).collect::<Vec<_>>(), ids);
         let bundle = items.iter().find(|item| item.id == 311 && item.item_type == ItemType::Bundle).unwrap();

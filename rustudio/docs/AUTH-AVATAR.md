@@ -6,7 +6,7 @@
 
 The user must approve the code in their own Roblox browser. No password or browser-cookie scraping is involved. Advanced session import accepts only the value of the user's own `.ROBLOSECURITY` cookie and masks it in the UI.
 
-Saved credentials use the system keyring service **`rsblox`**, account **`roblox-session`**, separate from rustudio's credentials. There is no project-file credential cache or plaintext fallback. Linux needs a running Secret Service/keyring to remember a session; temporary sign-in still works without it. Android uses its Keystore-backed encrypted credential store through `keyring-core`; see [build notes](BUILDING.md).
+Saved credentials use the system keyring service **`rsblox`**, account **`roblox-session`**, separate from rustudio's credentials. There is no automatic project-file credential cache or plaintext fallback; the explicit, user-managed development env file below is opt-in. Linux needs a running Secret Service/keyring to remember a session; temporary sign-in still works without it. Android uses its Keystore-backed encrypted credential store through `keyring-core`; see [build notes](BUILDING.md).
 
 The authenticated transport:
 
@@ -20,6 +20,16 @@ Desktop Profile Report and Username use separate private embedded contexts, not 
 Private Profile nicknames use the service-provided EditAlias action, a session-scoped names query and `contacts.roblox.com/v1/user/tag`. They are separate from public Display Name/Username edits and never replace the account session or shared account names. Only an explicit Success status is accepted; Moderated/unknown statuses and transport failures retain the input, with account/editor isolation for late results. Real authenticated nickname reads/writes and permissions remain unverified.
 
 **Log Out** is local to this app: it disables its session and removes the keyring entry, not Roblox's server-side session. It does not log out a separate browser. An already transmitted request cannot be withdrawn by closing a dialog or logging out.
+
+## Explicit local session file
+
+The source tree includes `.env.example`; the user may create ignored `.env` with one literal `RSBLOX_ROBLOSECURITY="..."` assignment. The reader supports UTF-8/BOM, LF/CRLF, comments, optional `export` and matching single/double quotes. It does not source the file, interpolate values, merge process environment variables, echo invalid entries, or include file contents in errors. File bytes and held session values use zeroizing buffers.
+
+`cargo run --locked --bin rsblox-account -- check` validates and prints only ID/Username/Display Name. `get HTTPS_URL` uses the shared authenticated GET transport; `profile [USER_ID]` / `profile-details [USER_ID]` query essential/supplementary ProfilePlatform data. The tool exposes no generic POST/PATCH/DELETE or account mutations, never remembers the session in the keyring and does not print the cookie. Returned account JSON is intended for local inspection, not public evidence dumps.
+
+`cargo run --locked -- --session-env .env` explicitly imports the file through the existing generation-safe account event path, without keyring restore/save. It retains normal account isolation, redacted diagnostics, trusted HTTPS/443 origins, CSRF/challenge handling and credential rotation. Close/cancel/logout reject late import events. The app does not write or renew the env file; replace an expired value manually. `--offline` and the unsigned `--avatar-user` preview skip this import. Default launches continue to use the existing saved-login/browser-approved flow, not implicit dotenv loading.
+
+File/parser/error-redaction and stale-import tests do not establish a successful real-account login or write. After the user supplied their session, identity validation and both ProfilePlatform partitions succeeded live. Native authenticated navigation and account writes remain pending; no WebView/device test is added by this tooling.
 
 ## Editor behavior
 

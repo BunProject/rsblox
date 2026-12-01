@@ -26,6 +26,24 @@ cargo build --release
 
 On Windows, run `target\release\rsblox.exe`. On Linux/macOS, run `./target/release/rsblox`.
 
+### Local account tool
+
+For explicit account-backed development, create `.env` from [`.env.example`](.env.example) and fill `RSBLOX_ROBLOSECURITY` with your own `.ROBLOSECURITY` cookie value. This is not an Open Cloud API key or CSRF token. The file accepts one literal assignment, optionally quoted; it never executes shell commands or expands variables. `.env` and `.env.*` are Git-ignored, except the empty example.
+
+```sh
+cargo run --locked --bin rsblox-account -- check
+cargo run --locked --bin rsblox-account -- get https://avatar.roblox.com/v2/avatar/avatar
+cargo run --locked --bin rsblox-account -- profile
+cargo run --locked --bin rsblox-account -- profile-details
+cargo run --locked -- --session-env .env
+```
+
+The account tool validates the identity first, then prints account/readback JSON without printing the session value. `profile` and `profile-details` query the original essential/supplementary ProfilePlatform partitions; they default to the signed-in user and accept an explicit numeric user ID. Use `--env-file FILE` **before** the tool command for a different file. Only GET and these read-only Profile POST queries are exposed: no account mutations, keyring storage or automatic edits are performed by this tool.
+
+The desktop `--session-env FILE` option imports the same validated session in a background worker for normal in-app operations, without restoring another saved account or automatically remembering this one. It does not auto-load `.env`, bypass confirmation/verification, rewrite renewed cookies into the file, or automatically submit changes. Offline mode and `--avatar-user` remain unsigned/read-only and do not read the file. Authenticated success still requires a valid user-provided session; an empty template is rejected before HTTP.
+
+Windows artifacts also include `rsblox-account.exe`, its SHA-256 sidecar and the empty `session.env.example`; from that directory use `.\rsblox-account.exe check` after creating/filling your private `.env`. Actual `.env` files are never packaged.
+
 ### Original client fonts and icons
 
 Optional: extract the actual Builder Sans and Builder Icons fonts from the official client ZIP already in this workspace:

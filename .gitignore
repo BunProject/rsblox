@@ -12,3 +12,6 @@ __pycache__/
 *.log
 *.jks
 *.keystore
+.env
+.env.*
+!.env.example

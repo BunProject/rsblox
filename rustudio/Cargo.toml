@@ -28,7 +28,7 @@ serde_path_to_error = "0.1"
 uuid = { version = "1", features = ["v4"] }
 
 [target.'cfg(not(target_os = "android"))'.dependencies]
-eframe = { version = "0.36", default-features = false, features = ["wayland", "x11"] }
+eframe = { version = "0.36", default-features = false, features = ["accesskit", "wayland", "x11"] }
 rfd = { version = "0.15", default-features = false, features = ["xdg-portal", "async-std"] }
 wry = "0.58.2"
 

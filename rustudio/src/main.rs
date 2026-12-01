@@ -42,6 +42,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 _ => return Err("Expected --profile-list connections, followers, or following".into()),
             }),
             "--login" => options.login = true,
+            "--session-env" => options.session_env = Some(PathBuf::from(args.next().ok_or("Missing session env file path")?)),
             "--screenshot" => {
                 persist_window = false;
                 options.screenshot = Some(PathBuf::from(args.next().ok_or("Missing screenshot path")?));
@@ -56,7 +57,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 }
             }
             "--help" | "-h" => {
-                println!("rsblox — native Rust Roblox player client\n\nUsage: rsblox [--offline] [--avatar] [--avatar-user USER_ID] [--login] [--device-preferences] [--theme system|dark|light] [--profile USER_ID] [--profile-list connections|followers|following] [--experience UNIVERSE_ID] [--size WIDTHxHEIGHT] [--screenshot FILE.png]\n\n--avatar-user opens a read-only public avatar and does not restore a saved login.");
+                println!("rsblox — native Rust Roblox player client\n\nUsage: rsblox [--offline] [--avatar] [--avatar-user USER_ID] [--login] [--session-env FILE] [--device-preferences] [--theme system|dark|light] [--profile USER_ID] [--profile-list connections|followers|following] [--experience UNIVERSE_ID] [--size WIDTHxHEIGHT] [--screenshot FILE.png]\n\n--session-env explicitly imports a local RSBLOX_ROBLOSECURITY assignment without keyring storage; ignored in offline/public-avatar mode.\n--avatar-user opens a read-only public avatar and does not restore a saved login.");
                 return Ok(());
             }
             "--version" | "-V" => {

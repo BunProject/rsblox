@@ -46,7 +46,12 @@ jobs:
       - name: Lint
         run: cargo clippy --locked --all-targets -- -D warnings
       - name: Build EXE
-        run: cargo build --locked --release --target x86_64-pc-windows-msvc --bin rsblox
+        run: cargo build --locked --release --target x86_64-pc-windows-msvc --bins
+      - name: Check account tool help without credentials
+        shell: pwsh
+        run: |
+          & ./target/x86_64-pc-windows-msvc/release/rsblox-account.exe --help
+          if ($LASTEXITCODE -ne 0) { throw 'The local account tool could not start.' }
       - name: Capture native Windows UI
         shell: pwsh
         timeout-minutes: 4
@@ -55,6 +60,10 @@ jobs:
         shell: pwsh
         timeout-minutes: 5
         run: ./tools/check_windows_ui.ps1 -ReferenceFonts
+      - name: Exercise native Windows Profile navigation
+        shell: powershell
+        timeout-minutes: 5
+        run: ./tools/check_windows_profile_navigation.ps1
       - name: Upload native Windows UI evidence
         if: always()
         uses: actions/upload-artifact@v4
@@ -68,6 +77,8 @@ jobs:
         run: |
           New-Item -ItemType Directory -Force dist | Out-Null
           Copy-Item target/x86_64-pc-windows-msvc/release/rsblox.exe dist/rsblox.exe
+          Copy-Item target/x86_64-pc-windows-msvc/release/rsblox-account.exe dist/rsblox-account.exe
+          Copy-Item .env.example dist/session.env.example
           New-Item -ItemType Directory -Force dist/tools | Out-Null
           Copy-Item tools/prepare_assets.py dist/tools/
           Copy-Item LICENSE, README.md, WEBVIEW-LICENSES.txt dist/
@@ -75,6 +86,8 @@ jobs:
           Copy-Item upstream/assets/tabler/LICENSE dist/TABLER-LICENSE
           $hash = (Get-FileHash dist/rsblox.exe -Algorithm SHA256).Hash.ToLowerInvariant()
           "$hash  rsblox.exe" | Set-Content -Encoding ascii dist/rsblox.exe.sha256
+          $accountHash = (Get-FileHash dist/rsblox-account.exe -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$accountHash  rsblox-account.exe" | Set-Content -Encoding ascii dist/rsblox-account.exe.sha256
       - uses: actions/upload-artifact@v4
         with:
           name: rsblox-windows-x64

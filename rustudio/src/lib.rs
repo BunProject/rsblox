@@ -1,6 +1,7 @@
 #[cfg(target_os = "android")]
 mod android;
 mod account;
+pub mod account_tool;
 mod avatar_api;
 mod avatar_ui;
 mod catalog;
@@ -41,6 +42,7 @@ pub struct LaunchOptions {
     pub theme: Option<egui::ThemePreference>,
     pub avatar_user: Option<u64>,
     pub login: bool,
+    pub session_env: Option<PathBuf>,
     pub experience: Option<u64>,
     pub profile: Option<u64>,
     pub profile_list: Option<SocialList>,
@@ -139,8 +141,13 @@ impl ClientApp {
     pub fn new(ctx: &egui::Context, options: LaunchOptions) -> Self {
         style::install(ctx);
         diagnostics::event("client", &format!("start offline={} platform={}/{}", options.offline, std::env::consts::OS, std::env::consts::ARCH));
-        let mut account = account::Account::new(ctx, options.offline || options.avatar_user.is_some());
+        let mut account = account::Account::new(ctx, options.offline || options.avatar_user.is_some() || options.session_env.is_some());
         account.open = options.login;
+        if !options.offline && options.avatar_user.is_none()
+            && let Some(path) = &options.session_env {
+            account.import_env(ctx, path.clone());
+            account.open = true;
+        }
         let mut avatar = avatar_ui::AvatarEditor::new(options.offline);
         if let Some(user) = options.avatar_user { avatar.preview_user(ctx, user); }
         let home = catalog::Feed::new(options.offline);
@@ -1059,9 +1066,10 @@ fn skeleton(ui: &egui::Ui, rect: Rect, radius: u8) {
 
 fn game_card(ui: &mut egui::Ui, game: &Experience, texture: Option<&egui::TextureHandle>, unavailable: bool, width: f32) -> egui::Response {
     let (rect, response) = ui.allocate_exact_size(Vec2::new(width, width + 76.0), Sense::click());
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, ui.is_enabled(), &game.name));
     let cover = Rect::from_min_size(rect.min, Vec2::splat(width));
     artwork(ui, cover, texture, unavailable);
-    if response.hovered() {
+    if response.hovered() || response.has_focus() {
         ui.painter().rect_stroke(cover.expand(2.0), 10, Stroke::new(2.0, style::colors(ui.ctx()).muted), egui::StrokeKind::Outside);
     }
     let painter = ui.painter().with_clip_rect(rect);
@@ -1098,6 +1106,33 @@ mod tests {
         app.charts.collections = app.home.collections.clone();
         app
     }
+    #[test]
+    fn explicit_session_env_is_not_read_in_offline_mode() {
+        let ctx = egui::Context::default();
+        let app = ClientApp::new(&ctx, LaunchOptions {
+            offline: true, session_env: Some(PathBuf::from("missing-session-file.env")), ..Default::default()
+        });
+        assert!(!app.account.busy);
+        assert!(!app.account.open);
+        assert!(app.account.session.is_none());
+    }
+
+    #[cfg(not(target_os = "android"))]
+    #[test]
+    fn game_cards_expose_actual_names_and_button_roles_to_native_automation() {
+        let ctx = egui::Context::default();
+        style::install(&ctx);
+        ctx.enable_accesskit();
+        let game = catalog::test_experiences().remove(0);
+        let mut output = ctx.run_ui(egui::RawInput {
+            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(480.0, 1000.0))), ..Default::default()
+        }, |ui| { game_card(ui, &game, None, true, 180.0); });
+        output.textures_delta.clear();
+        let tree = output.platform_output.accesskit_update.unwrap();
+        let (_, card) = tree.nodes.iter().find(|(_, node)| node.label() == Some(game.name.as_str())).unwrap();
+        assert_eq!(card.role(), egui::accesskit::Role::Button);
+    }
+
     pub(super) fn frame(app: &mut ClientApp, ctx: &egui::Context, width: f32) -> egui::FullOutput {
         let mut output = ctx.run_ui(egui::RawInput {
             screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(width, 1000.0))),

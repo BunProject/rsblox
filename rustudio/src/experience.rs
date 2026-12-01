@@ -16,9 +16,9 @@ enum Tab { #[default] About, Store, Servers }
 struct Creator { id: u64, name: String, #[serde(rename = "type")] kind: String }
 #[derive(Deserialize)] #[serde(rename_all = "camelCase")]
 struct Metadata {
-    root_place_id: u64, name: String, description: String, creator: Creator,
+    root_place_id: u64, name: String, description: Option<String>, creator: Creator,
     playing: u64, visits: u64, max_players: u32, favorited_count: u64,
-    created: String, updated: String, genre: String,
+    created: String, updated: String, genre: Option<String>,
 }
 #[derive(Deserialize)] #[serde(rename_all = "camelCase")]
 struct Media { state: String, image_url: Option<String> }
@@ -77,7 +77,18 @@ impl Details {
         self.account_generation += 1;
         self.favorite = None;
         self.favorite_busy = false;
-        self.load_favorite(ctx, None);
+        if let Some(mut game) = self.game.clone() {
+            game.name.clear();
+            game.creator.clear();
+            game.description.clear();
+            game.genre.clear();
+            game.place_id = 0;
+            game.playing = None;
+            game.rating = None;
+            let tab = self.tab;
+            self.open(ctx, game);
+            self.tab = tab;
+        }
     }
 
     pub fn open(&mut self, ctx: &egui::Context, game: Experience) {
@@ -95,10 +106,11 @@ impl Details {
         self.loading = true;
         self.media_loading = true;
         self.load_favorite(ctx, None);
-        let (tx, ctx) = (self.tx.clone(), ctx.clone());
+        let (tx, ctx, session) = (self.tx.clone(), ctx.clone(), self.session.clone());
         std::thread::spawn(move || {
-            let result: Result<Data<Metadata>> = public_json(&format!("https://games.roblox.com/v1/games?universeIds={id}"));
-            let metadata = result.and_then(|d| d.data.into_iter().next().ok_or("Experience not found.".into()));
+            let url = format!("https://games.roblox.com/v1/games?universeIds={id}");
+            let result: Result<Data<Metadata>> = match session { Some(session) => session.get(&url), None => public_json(&url) };
+            let metadata = result.and_then(|data| data.data.into_iter().find(|metadata| metadata.root_place_id > 0).ok_or("Experience not found.".into()));
             let _ = tx.send((generation, Event::Metadata(metadata)));
             ctx.request_repaint();
             let result = (|| {
@@ -175,8 +187,8 @@ impl Details {
                     match result {
                         Ok(m) => {
                             if let Some(game) = &mut self.game {
-                                game.place_id = m.root_place_id; game.name = m.name.clone(); game.description = m.description.clone();
-                                game.creator = m.creator.name.clone(); game.playing = Some(m.playing); game.genre = m.genre.clone();
+                                game.place_id = m.root_place_id; game.name = m.name.clone(); game.description = m.description.clone().unwrap_or_default();
+                                game.creator = m.creator.name.clone(); game.playing = Some(m.playing); game.genre = m.genre.clone().unwrap_or_default();
                             }
                             self.metadata = Some(m);
                             self.load_tab(ctx, false);
@@ -261,7 +273,7 @@ impl Details {
                     let stats = [("Active", crate::catalog::compact(m.playing)), ("Favorites", crate::catalog::compact(m.favorited_count)),
                         ("Visits", crate::catalog::compact(m.visits)), ("Server Size", m.max_players.to_string()),
                         ("Created", m.created.split('T').next().unwrap_or(&m.created).to_owned()),
-                        ("Updated", m.updated.split('T').next().unwrap_or(&m.updated).to_owned()), ("Genre", m.genre.clone())];
+                        ("Updated", m.updated.split('T').next().unwrap_or(&m.updated).to_owned()), ("Genre", m.genre.clone().unwrap_or_default())];
                     ui.horizontal_wrapped(|ui| {
                         for (label, value) in stats {
                             ui.allocate_ui(Vec2::new(130.0, 64.0), |ui| { ui.label(RichText::new(label).color(style::colors(ui.ctx()).muted)); ui.label(bold(value, 18.0)); });
@@ -369,6 +381,80 @@ impl Details {
 mod tests {
     use super::*;
     #[test]
+    fn account_changes_drop_private_metadata_but_keep_the_game_route_tab_and_scroll() {
+        use std::io::{BufRead, BufReader, Write};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}/identity", listener.local_addr().unwrap());
+        let server = std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut reader = BufReader::new(&stream);
+            loop {
+                let mut line = String::new();
+                reader.read_line(&mut line).unwrap();
+                if line == "\r\n" { break; }
+            }
+            let body = r#"{"id":7,"name":"test","displayName":"Test"}"#;
+            write!(stream, "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len()).unwrap();
+        });
+        let session = RobloxSession::validate_at("local-test-session", &url).unwrap();
+        server.join().unwrap();
+        let ctx = egui::Context::default();
+        let mut details = Details::new(true);
+        details.session = Some(session);
+        details.open(&ctx, crate::catalog::test_experiences().remove(0));
+        details.metadata = Some(Metadata {
+            root_place_id: 10, name: "Account-only title".into(), description: Some("Account-only description".into()),
+            creator: Creator { id: 7, name: "Account-only creator".into(), kind: "User".into() },
+            playing: 0, visits: 0, max_players: 10, favorited_count: 0,
+            created: "2024-01-01T00:00:00Z".into(), updated: "2024-01-01T00:00:00Z".into(), genre: None,
+        });
+        details.tab = Tab::Servers;
+        details.server_loaded = true;
+        details.server_cursor = Some("account-specific-cursor".into());
+        details.servers.push(Server { id: "account-specific-server".into(), max_players: 10, playing: 1, ping: None });
+        details.favorite = Some(true);
+        let universe = details.game.as_ref().unwrap().universe_id;
+        let scroll = details.scroll_id();
+        let previous = details.tx.clone();
+        let generation = details.generation;
+        details.sync_session(&ctx, None);
+        assert!(details.session.is_none());
+        assert!(details.metadata.is_none());
+        assert!(details.servers.is_empty());
+        assert!(details.server_cursor.is_none());
+        assert!(!details.server_loaded);
+        assert!(details.favorite.is_none());
+        assert_eq!(details.tab, Tab::Servers);
+        assert_eq!(details.scroll_id(), scroll);
+        let game = details.game.as_ref().unwrap();
+        assert_eq!(game.universe_id, universe);
+        assert!(game.name.is_empty() && game.creator.is_empty() && game.description.is_empty());
+        assert_eq!(game.place_id, 0);
+        assert!(previous.send((generation, Event::Favorite(0, Ok(true)))).is_err());
+    }
+
+    #[test]
+    fn nullable_description_keeps_detail_metadata_creator_and_tabs_available() {
+        let ctx = egui::Context::default();
+        let mut details = Details::new(true);
+        details.open(&ctx, crate::catalog::test_experiences().remove(0));
+        let metadata: Metadata = crate::diagnostics::decode(serde_json::json!({
+            "rootPlaceId":10,"name":"Without description","description":null,
+            "creator":{"id":1,"name":"Creator","type":"User"},
+            "playing":0,"visits":0,"maxPlayers":50,"favoritedCount":0,
+            "created":"2024-01-01T00:00:00Z","updated":"2024-01-01T00:00:00Z","genre":null
+        }), "https://games.roblox.com/v1/games").unwrap();
+        details.tx.send((details.generation, Event::Metadata(Ok(metadata)))).unwrap();
+        details.poll(&ctx);
+        assert!(details.game.as_ref().unwrap().description.is_empty());
+        assert!(details.game.as_ref().unwrap().genre.is_empty());
+        assert_eq!(details.game.as_ref().unwrap().place_id, 10);
+        assert_eq!(details.metadata.as_ref().unwrap().creator.id, 1);
+        assert!(details.error.is_none());
+        assert!(!details.loading);
+    }
+
+    #[test]
     fn user_creator_opens_internal_profile_and_restores_loaded_detail_state() {
         let ctx = egui::Context::default();
         crate::style::install(&ctx);
@@ -380,9 +466,9 @@ mod tests {
         let scroll = app.details.scroll_id();
         let game = app.details.game.as_ref().unwrap().clone();
         app.details.metadata = Some(Metadata {
-            root_place_id: game.place_id, name: game.name.clone(), description: "Description".into(),
+            root_place_id: game.place_id, name: game.name.clone(), description: Some("Description".into()),
             creator: Creator { id: 1, name: "Roblox".into(), kind: "User".into() }, playing: 1, visits: 2,
-            max_players: 10, favorited_count: 3, created: "2020-01-01".into(), updated: "2026-01-01".into(), genre: "Adventure".into(),
+            max_players: 10, favorited_count: 3, created: "2020-01-01".into(), updated: "2026-01-01".into(), genre: Some("Adventure".into()),
         });
         app.details.tab = Tab::Servers;
         app.details.server_loaded = true;

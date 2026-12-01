@@ -197,9 +197,9 @@ impl Feed {
                     for data in games {
                         if let Some(game) = self.games.iter_mut().find(|game| game.universe_id == data.id) {
                             game.place_id = data.root_place_id; game.name = data.name;
-                            game.description = data.description; game.creator = data.creator.name;
+                            game.description = data.description.unwrap_or_default(); game.creator = data.creator.name;
                             game.playing = Some(data.playing);
-                            if game.genre.is_empty() { game.genre = data.genre; }
+                            if game.genre.is_empty() { game.genre = data.genre.unwrap_or_default(); }
                         }
                     }
                 }
@@ -408,15 +408,16 @@ fn home(response: HomePage) -> Result<Page> {
     Ok(page)
 }
 
-pub(crate) fn experiences(ids: &[u64]) -> Result<Vec<Experience>> {
+pub(crate) fn experiences(ids: &[u64], session: Option<&RobloxSession>) -> Result<Vec<Experience>> {
     let mut games = HashMap::new();
     for chunk in ids.chunks(50) {
         let ids = chunk.iter().map(u64::to_string).collect::<Vec<_>>().join(",");
-        let page: Envelope<Game> = public_json(&format!("https://games.roblox.com/v1/games?universeIds={ids}"))?;
+        let url = format!("https://games.roblox.com/v1/games?universeIds={ids}");
+        let page: Envelope<Game> = match session { Some(session) => session.get(&url), None => public_json(&url) }?;
         games.extend(page.data.into_iter().map(|game| (game.id, Experience {
             universe_id: game.id, place_id: game.root_place_id, name: game.name,
-            description: game.description, creator: game.creator.name,
-            playing: Some(game.playing), rating: None, genre: game.genre,
+            description: game.description.unwrap_or_default(), creator: game.creator.name,
+            playing: Some(game.playing), rating: None, genre: game.genre.unwrap_or_default(),
         })));
     }
     Ok(ids.iter().filter_map(|id| games.remove(id)).collect())
@@ -426,7 +427,7 @@ pub(crate) fn experiences(ids: &[u64]) -> Result<Vec<Experience>> {
 struct Envelope<T> { data: Vec<T> }
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct Game { id: u64, root_place_id: u64, name: String, description: String, playing: u64, creator: Creator, #[serde(default)] genre: String }
+struct Game { id: u64, root_place_id: u64, name: String, description: Option<String>, playing: u64, creator: Creator, genre: Option<String> }
 #[derive(Deserialize)]
 struct Creator { name: String }
 #[derive(Deserialize)]
@@ -461,6 +462,27 @@ pub(crate) fn test_experiences() -> Vec<Experience> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn nullable_game_descriptions_keep_the_batch_and_normalize_at_ingress() {
+        let ctx = egui::Context::default();
+        let mut feed = Feed::new(true);
+        feed.games = test_experiences()[..2].to_vec();
+        feed.games[0].genre.clear();
+        let response: Envelope<Game> = diagnostics::decode(json!({"data": [
+            {"id":feed.games[0].universe_id,"rootPlaceId":10,"name":"Without description","description":null,"playing":0,"creator":{"name":"Creator"},"genre":null},
+            {"id":feed.games[1].universe_id,"rootPlaceId":20,"name":"With description","description":"Actual description","playing":3,"creator":{"name":"Creator"},"genre":"All"}
+        ]}), "https://games.roblox.com/v1/games").unwrap();
+        feed.tx.send((feed.generation, Event::Games(response.data))).unwrap();
+        feed.poll(&ctx);
+        assert_eq!(feed.games[0].name, "Without description");
+        assert!(feed.games[0].description.is_empty());
+        assert!(feed.games[0].genre.is_empty());
+        assert_eq!(feed.games[0].place_id, 10);
+        assert_eq!(feed.games[1].description, "Actual description");
+        assert_eq!(feed.games[1].playing, Some(3));
+        assert!(feed.errors.is_empty());
+    }
+
     #[test]
     fn global_search_decodes_game_groups_and_ignores_other_content() {
         let response: SearchResponse = diagnostics::decode(json!({"searchResults": [

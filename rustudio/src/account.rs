@@ -83,6 +83,13 @@ impl RobloxSession {
         Self::validate_at(raw, IDENTITY)
     }
 
+    pub fn from_env_file(path: &std::path::Path) -> Result<Arc<Self>> {
+        let raw = Zeroizing::new(std::fs::read(path)
+            .map_err(|_| "Could not read the session env file.".to_string())?);
+        let text = std::str::from_utf8(&raw).map_err(|_| "The session env file must use UTF-8.".to_string())?;
+        Self::validate(crate::account_tool::session_value(text)?)
+    }
+
     pub(crate) fn validate_at(raw: &str, url: &str) -> Result<Arc<Self>> {
         let session = Self {
             profile: Profile { id: 0, name: String::new(), display_name: String::new() },
@@ -363,14 +370,22 @@ impl Account {
     }
 
     fn import(&mut self, ctx: &egui::Context) {
+        let raw = Zeroizing::new(std::mem::take(&mut self.cookie_input));
+        self.connect(ctx, self.remember, move || RobloxSession::validate(&raw));
+    }
+
+    pub fn import_env(&mut self, ctx: &egui::Context, path: std::path::PathBuf) {
+        self.connect(ctx, false, move || RobloxSession::from_env_file(&path));
+    }
+
+    fn connect(&mut self, ctx: &egui::Context, remember: bool, validate: impl FnOnce() -> Result<Arc<RobloxSession>> + Send + 'static) {
         self.cancel();
         self.busy = true;
         self.error = None;
         self.status = "Validating your session with Roblox…".into();
-        let raw = Zeroizing::new(std::mem::take(&mut self.cookie_input));
-        let (tx, generation, ctx, remember) = (self.tx.clone(), self.generation, ctx.clone(), self.remember);
+        let (tx, generation, ctx) = (self.tx.clone(), self.generation, ctx.clone());
         std::thread::spawn(move || {
-            let event = match RobloxSession::validate(&raw) {
+            let event = match validate() {
                 Ok(session) => Event::Connected(session, remember),
                 Err(error) => Event::Failed(error),
             };
@@ -510,6 +525,30 @@ mod tests {
         assert!(!trusted_url("http://avatar.roblox.com/v1/avatar"));
         assert!(!trusted_url("https://avatar.roblox.com:444/v1/avatar"));
         assert!(trusted_url("https://avatar.roblox.com/v1/avatar"));
+    }
+
+    #[test]
+    fn env_import_reads_the_real_file_and_rejects_stale_failures_without_exposing_values() {
+        let path = std::env::temp_dir().join(format!("rsblox-session-{}.env", uuid::Uuid::new_v4()));
+        for value in [b"RSBLOX_ROBLOSECURITY=PRIVATE_ENV_VALUE;other=value".as_slice(), b"RSBLOX_ROBLOSECURITY=PRIVATE_ENV_VALUE\xff"] {
+            std::fs::write(&path, value).unwrap();
+            let error = RobloxSession::from_env_file(&path).unwrap_err();
+            assert!(!error.contains("PRIVATE_ENV_VALUE"));
+        }
+        std::fs::write(&path, "RSBLOX_ROBLOSECURITY=PRIVATE_ENV_VALUE;other=value").unwrap();
+        let ctx = egui::Context::default();
+        let mut account = Account::new(&ctx, true);
+        account.import_env(&ctx, path.clone());
+        let (generation, event) = account.rx.recv_timeout(Duration::from_secs(2)).unwrap();
+        assert!(matches!(&event, Event::Failed(error) if !error.contains("PRIVATE_ENV_VALUE")));
+        account.cancel();
+        account.error = Some("Current account error".into());
+        account.tx.send((generation, event)).unwrap();
+        account.poll(&ctx);
+        assert_eq!(account.error.as_deref(), Some("Current account error"));
+        assert!(account.session.is_none());
+        assert!(!crate::diagnostics::snapshot().contains("PRIVATE_ENV_VALUE"));
+        std::fs::remove_file(path).unwrap();
     }
 
     #[test]
