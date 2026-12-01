@@ -61,7 +61,7 @@ jobs:
         timeout-minutes: 5
         run: ./tools/check_windows_ui.ps1 -ReferenceFonts
       - name: Exercise native Windows Profile navigation
-        shell: powershell
+        shell: powershell -MTA -NoProfile -ExecutionPolicy Bypass -File {0}
         timeout-minutes: 5
         run: ./tools/check_windows_profile_navigation.ps1
       - name: Upload native Windows UI evidence

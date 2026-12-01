@@ -26,6 +26,7 @@ $previousFonts = $env:RSBLOX_FONT_DIR
 $env:RSBLOX_FONT_DIR = Join-Path $output 'no-fonts'
 $process = $null
 $window = [IntPtr]::Zero
+$automationRoot = $null
 $steps = [System.Collections.Generic.List[object]]::new()
 $report = @{ status = 'failed'; fontMode = 'fallback'; steps = $steps; scope = 'Real Windows mouse/keyboard guest Profile, experience Servers, User creator and public 2D Avatar navigation. No authenticated writes or WebView operations.' }
 
@@ -34,7 +35,16 @@ function Find-Control([string]$Name, [System.Windows.Automation.ControlType]$Typ
     if ($null -ne $Type) {
         $condition = [System.Windows.Automation.AndCondition]::new($condition, [System.Windows.Automation.PropertyCondition]::new([System.Windows.Automation.AutomationElement]::ControlTypeProperty, $Type))
     }
-    return [System.Windows.Automation.AutomationElement]::FromHandle($window).FindFirst([System.Windows.Automation.TreeScope]::Descendants, $condition)
+    return $automationRoot.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $condition)
+}
+
+function Save-Tree {
+    $elements = $automationRoot.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition)
+    $nodes = @($automationRoot) + @($elements | Select-Object -First 400)
+    $nodes | ForEach-Object {
+        $node = $_.Current
+        @{ name = $node.Name; role = $node.ControlType.ProgrammaticName; framework = $node.FrameworkId; handle = $node.NativeWindowHandle; bounds = $node.BoundingRectangle.ToString(); provider = $_.GetCurrentPropertyValue([System.Windows.Automation.AutomationElement]::ProviderDescriptionProperty) }
+    } | ConvertTo-Json -Depth 4 | Set-Content -Encoding UTF8 (Join-Path $output 'automation-tree.json')
 }
 
 function Wait-Control([string]$Name, [int]$Seconds = 15, [System.Windows.Automation.ControlType]$Type = $null, [int]$ScrollDirection = 0) {
@@ -110,7 +120,11 @@ function Escape {
 }
 
 function Invoke-ProfileNavigation {
-    if ($null -eq (Wait-Control 'Refresh')) { throw 'Native Profile controls are not available through Windows UI Automation.' }
+    if ($null -eq (Wait-Control 'Refresh')) {
+        Save-Frame 'controls-unavailable'
+        Save-Tree
+        throw 'Native Profile controls are not available through Windows UI Automation.'
+    }
     if ($null -eq (Wait-Control 'Rocket Arena' 45 $null -1)) {
         Save-Frame 'profile-unavailable'
         $report.status = 'inconclusive'
@@ -150,6 +164,7 @@ function Invoke-ProfileNavigation {
 
 try {
     $process = Start-Process -FilePath $exe -WorkingDirectory $project -ArgumentList @('--profile', '1', '--theme', 'dark', '--size', '700x600') -RedirectStandardOutput (Join-Path $output 'app.stdout.log') -RedirectStandardError (Join-Path $output 'app.stderr.log') -PassThru
+    $null = $process.Handle
     $deadline = [DateTime]::UtcNow.AddSeconds(15)
     while ($window -eq [IntPtr]::Zero -and [DateTime]::UtcNow -lt $deadline) {
         if ($process.HasExited) { throw "rsblox exited before showing its window: $($process.ExitCode)." }
@@ -161,6 +176,7 @@ try {
     [void][ProfileInput]::SetWindowPos($window, [IntPtr]::Zero, 0, 0, 0, 0, 0x0005)
     [void][ProfileInput]::SetForegroundWindow($window)
     Start-Sleep -Milliseconds 500
+    $automationRoot = [System.Windows.Automation.AutomationElement]::FromHandle($window)
     Invoke-ProfileNavigation
 } catch {
     $report.reason = $_.Exception.Message
@@ -176,6 +192,7 @@ try {
         }
     }
     if ($null -ne $process) {
+        $process.WaitForExit()
         $report.exitCode = $process.ExitCode
         if ($process.ExitCode -ne 0) { $report.status = 'failed'; $report.reason = "Native exit code: $($process.ExitCode)." }
         $process.Dispose()
