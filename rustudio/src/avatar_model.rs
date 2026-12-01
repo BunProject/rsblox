@@ -36,9 +36,15 @@ enum State { Completed, Pending, InReview, Blocked, Error, TemporarilyUnavailabl
 struct Export { obj: String, mtl: String, textures: Vec<String> }
 
 fn address(base: &str, resource: &str) -> Result<url::Url> {
-    // Export references are CDN URLs/relative paths, not necessarily bare hexadecimal hashes.
-    url::Url::parse(base).and_then(|base| base.join(resource))
-        .map_err(|_| "Roblox returned an invalid 3D asset reference.".into())
+    // Bare exports are CDN identifiers, each with its own shard; URLs and explicit paths keep their origin.
+    let resolved = match resource.contains(['/', '.', ':', '?', '#']) {
+        true => url::Url::parse(base).and_then(|base| base.join(resource)),
+        false => {
+            let shard = resource.bytes().fold(31, |shard, byte| shard ^ byte) % 8;
+            url::Url::parse(&format!("https://t{shard}.rbxcdn.com/{resource}"))
+        }
+    };
+    resolved.map_err(|_| "Roblox returned an invalid 3D asset reference.".into())
 }
 
 pub(crate) fn load(session: &RobloxSession, user: u64) -> Result<Scene> {
@@ -80,7 +86,27 @@ fn texture_name(reference: &str) -> &str {
 }
 pub(crate) fn parse(obj: &[u8], mtl: &[u8], images: HashMap<String, egui::ColorImage>) -> Result<Scene> {
     let options = tobj::LoadOptions { triangulate: true, single_index: true, ..Default::default() };
-    let (models, materials) = tobj::load_obj_buf(&mut Cursor::new(obj), &options, |_| tobj::load_mtl_buf(&mut Cursor::new(mtl)))
+    let obj = std::str::from_utf8(obj).map_err(|_| "Could not parse the avatar's OBJ mesh.")?;
+    let mut prepared = String::with_capacity(obj.len() + 32);
+    if !obj.lines().any(|line| line.split_whitespace().next() == Some("mtllib")) {
+        prepared.push_str("mtllib avatar.mtl\n");
+    }
+    for line in obj.lines() {
+        let mut words = line.split_whitespace();
+        // Roblox exports RGBA on vertices; this renderer takes colors from the descriptor's MTL.
+        if words.next() == Some("v") && words.clone().count() == 7 {
+            prepared.push('v');
+            for coordinate in words.take(3) {
+                prepared.push(' ');
+                prepared.push_str(coordinate);
+            }
+            prepared.push('\n');
+            continue;
+        }
+        prepared.push_str(line);
+        prepared.push('\n');
+    }
+    let (models, materials) = tobj::load_obj_buf(&mut Cursor::new(prepared.as_bytes()), &options, |_| tobj::load_mtl_buf(&mut Cursor::new(mtl)))
         .map_err(|_| "Could not parse the avatar's OBJ mesh.")?;
     let materials = materials.map_err(|_| "Could not parse the avatar's materials.")?;
     let mut scene = Scene { meshes: Vec::new(), materials: Vec::new() };
@@ -195,7 +221,11 @@ mod tests {
             let resolved = address(base, reference).unwrap();
             assert!(resolved.host_str().unwrap().ends_with(".rbxcdn.com"));
         }
-        assert_eq!(address(base, "30DAY-abcdef-model").unwrap().as_str(), "https://t6.rbxcdn.com/30DAY-abcdef-model");
+        assert_eq!(address(base, "30DAY-abcdef-model").unwrap().as_str(), "https://t0.rbxcdn.com/30DAY-abcdef-model");
+        assert_eq!(address(base, "abcdef0123456789").unwrap().as_str(), "https://t1.rbxcdn.com/abcdef0123456789");
+        assert_eq!(address(base, "30DAY-0123456789abcdef0123456789abcdef").unwrap().as_str(), "https://t5.rbxcdn.com/30DAY-0123456789abcdef0123456789abcdef");
+        assert_eq!(address(base, "models/mesh.obj").unwrap().as_str(), "https://t6.rbxcdn.com/models/mesh.obj");
+        assert_eq!(address(base, "https://t2.rbxcdn.com/mesh").unwrap().as_str(), "https://t2.rbxcdn.com/mesh");
         for reference in ["https://attacker.test/model", "//attacker.test/texture", "http://t0.rbxcdn.com/mesh", "https://t0.rbxcdn.com:444/mesh", "https://user:secret@t0.rbxcdn.com/mesh"] {
             assert!(assets::bytes(address(base, reference).unwrap().as_str(), 1024).is_err());
         }
@@ -204,6 +234,16 @@ mod tests {
         let images = HashMap::from([("30DAY-texture".into(), egui::ColorImage::filled([2, 2], egui::Color32::WHITE))]);
         let scene = parse(obj, b"newmtl body\nmap_Kd https://t2.rbxcdn.com/30DAY-texture?token=not-a-filename\n", images).unwrap();
         assert!(scene.materials[0].image.is_some());
+    }
+    #[test]
+    fn rgba_vertices_and_descriptor_materials_keep_the_saved_avatar_textures() {
+        let obj = b"g Body\nv 0 0 0 1 1 1 1\nv 1 0 0 1 1 1 1\nv 0 1 0 1 1 1 1\nvt 0 0\nvt 1 0\nvt 0 1\nusemtl body\nf 1/1 2/2 3/3\n";
+        let images = HashMap::from([("30DAY-texture".into(), egui::ColorImage::filled([2, 2], egui::Color32::WHITE))]);
+        let scene = parse(obj, b"newmtl body\nKd 1 1 1\nmap_Kd 30DAY-texture\n", images).unwrap();
+        assert_eq!(scene.meshes[0].indices.len(), 3);
+        assert_eq!(scene.meshes[0].material, 0);
+        assert!(scene.materials[0].image.is_some());
+        assert!(scene.meshes[0].vertices.iter().all(|vertex| vertex.position.iter().all(|value| value.is_finite())));
     }
     #[test]
     fn textured_obj_is_triangulated_normalized_and_rejects_bad_geometry() {

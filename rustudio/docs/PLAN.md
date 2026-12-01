@@ -16,7 +16,7 @@
 
 桌面啟用既有 eframe AccessKit，遊戲卡提供實際名稱與 Button 語意及鍵盤焦點，以供 Windows UI Automation 取得控制項而非猜點按座標。新增訪客 Profile → Rocket Arena → Servers → 使用者創作者 Profile → 公開 Avatar 2D → Escape 逐層返回的 Windows 實體滑鼠／鍵盤流程與圖像／結果紀錄；公開來源前置資料缺失明記 inconclusive，不把啟動畫面、編譯或腳本存在當成流程通過。這不是原版 Windows runtime 的逐像素比較，也不新增 WebView 操作／裝置測試。
 
-本機原版／備用字型各125項通過、15項有意略過；Linux／Windows all-target 與 Android arm64 library Clippy、Linux雙 binary 建置、19項來源解析測試通過。新工具 help 與空值拒絕實際執行通過；env 格式／實際檔案讀取／錯誤不含憑證／過期匯入事件／離線隔離及原生語意樹有直接回歸。有效帳號身份及 Profile 兩分割已取得實際唯讀服務證據；Windows 新點按流程、新交付套件與原生登入／真實寫入仍待對應執行證據，不用這些本機檢查冒充。
+本機原版／備用字型各126項通過、15項有意略過；Linux／Windows all-target 與 Android arm64 library Clippy、Linux雙 binary 建置、19項來源解析測試通過。新工具 help 與空值拒絕實際執行通過；env 格式／實際檔案讀取／錯誤不含憑證／過期匯入事件／離線隔離及原生語意樹有直接回歸。有效帳號身份及 Profile 兩分割已取得實際唯讀服務證據；Windows 新點按流程、新交付套件與原生登入／真實寫入仍待對應執行證據，不用這些本機檢查冒充。
 
 已授權原生 Linux 啟動另取得非空 About、穿戴資料／圖片及 populated Following 列表；僅算指定路由啟動畫面，不算點按／返回／分頁／跨帳號端到端。實際資料揭露 games API description 為 null，以及匿名受限作品的 id/root0／genre null placeholder：已修正 catalog／detail 入口 nullable 型別，Profile 精選與詳情 metadata 改沿用目前已授權 session，匿名仍不虛構受限作品，詳情拒絕 root0。換帳號清除 actor-scoped metadata／圖片／列表／游標／收藏，舊 channel 丟棄並以新檢視者重載，保留 route／tab／scroll 身分。修正前兩個 description 回歸確實失敗，修正後批次及詳情／帳號清除測試通過；原生現有三張作品卡不再整組解析失敗。該畫面的暗色 Roblox 標誌起初被誤判為 loading／unavailable；後續實際 icons 回應為 Completed，下載的420px CDN 圖確認是服務提供的預設作品圖，不是自訂作品圖片或完整圖片政策驗證。非拉丁標題仍有缺字；私人人物資料／原始 PNG 只留本機忽略目錄。
 
@@ -33,6 +33,10 @@ run46661642968 取得實際樹後，確認 By Roblox 被註冊成 ControlType.Te
 `a975473` 的 run46665313348 已通過創作者 Hyperlink 查找，但實體 Servers 點按後未找到 Other Servers，退出0；不算完整流程成功。腳本新增點按前後畫面、分階段 UIA 樹、實際控制項邊界／可見交集／滑鼠點位及失敗診斷，保留原本所有斷言，等待執行資料定位原因。
 
 另以`a975473` 原生執行檔（SHA256 `e61138981d020e806ee131219cb2408c48c4b79922ae5943385ccb11374920ae`） 實際驗證本人 Edit Profile → About，Ctrl+A／Backspace 只清除本機草稿，Escape／重開恢復原有簡介；Display Name 的 Clear 顯示0/20、最少3字錯誤及停用 Save，Escape 返回原 Profile 後姓名／簡介未變。再以真實點按進入本人受限作品、由快速設定開帳號管理並本機登出，詳情留在原 About 路由，原作品標題／創作者／內容／統計及已收藏狀態清除，訪客重載為 Experience not found；返回 Profile 後不再有本人編輯入口。程式正常退出0，原 env 的獨立身份讀取仍成功。僅證明此 Linux 帳號→訪客轉換與未儲存草稿路線，不是雙帳號、Windows／裝置或帳號寫入驗證。
+
+新一輪實際3D讀取揭露另一個主操作問題：描述檔的 OBJ／MTL／texture 是各自的 opaque CDN identifier，沿用描述檔 shard 會403；按完整 identifier 的 XOR 規則各自定位後為200。接續原生執行又重現匯出頂點含 RGBA、但 tobj 不支援且 OBJ 沒有 mtllib 宣告；已在解析入口移除本 renderer 不使用的頂點色擴充並接上描述檔提供的材質，保留既有來源／容量／幾何限制。兩種字型各126項通過，三平台 Clippy／Linux binaries 通過。實際本人 Profile → Edit Appearance → Edit Avatar 已顯示帶貼圖的已儲存3D模型，滑鼠旋轉／滾輪縮放有效，Reset view 對預覽區逐像素回復；切2D及 Escape 返回原 Profile、正常退出0。未按任何帳號 Apply／Redraw／Save；不代表草稿即時變形、emote播放、照片／背景、他人3D或 Windows／裝置已完成。
+
+run46669057329 已保留正常退出0及 failure frame/tree，但在 Servers 前的診斷因 live BoundingRectangle 為空而呼叫 ToString 失敗；現改以字串轉換保留缺失值，不放寬實際點按幾何／角色／內容等斷言。Servers 點按原因仍待新執行資料。
 
 ### 當前執行項目：社交列表與連續瀏覽
 
