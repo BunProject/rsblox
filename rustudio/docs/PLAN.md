@@ -90,12 +90,12 @@ Report 增量當時的 `dist/` 對應原始碼版40a7a73，包含先前的 biogr
 
 Username 入口版70b4e0a 的 CI46359750581 已成功；22張PNG尺寸／解碼／雜湊／退出碼、六字型、授權檔與無獨立字型、兩個安裝包均核對，`dist/`及checksum已更新至70b4e0a。八張檢查圖為一張成功穿戴主頁、五張catalog429主頁、兩張登入入口；`profileUsernameEntryBuildVerification`不代表Username或private browser操作、實際價格／寫入／Cookie輪替成功。後續名稱歷史同步修正尚不在這兩包內。
 
-最新可交付安裝包現已核對並更新至 c9ea075／[CI46412254575](https://github.com/BunProject/rsblox/actions/runs/46412254575)，包含其後的名稱歷史同步、私人暱稱、Creations Refresh 與巢狀返回修正；前述各增量的安裝包敘述為當時狀態。22張PNG解碼／尺寸／雜湊／退出碼、六字型與來源manifest、兩包checksum／授權／無獨立字型、Windows x64 PE、APK arm64 ELF 16KB／ZIP對齊／簽章及SDK28／target35／landscape均已獨立檢查。八張Profile／Followers圖為一張成功穿戴、五張catalog429、兩張登入入口，不能視為Windows互動或登入後操作；完整範圍記在`profileNavigationBuildVerification`。Profile及整體四頁目標仍未完成，沒有追加WebView操作／實機測試。
+巢狀返回版的安裝包已核對至 c9ea075／[CI46412254575](https://github.com/BunProject/rsblox/actions/runs/46412254575)，包含其後的名稱歷史同步、私人暱稱、Creations Refresh 與巢狀返回修正；前述各增量的安裝包敘述為當時狀態。22張PNG解碼／尺寸／雜湊／退出碼、六字型與來源manifest、兩包checksum／授權／無獨立字型、Windows x64 PE、APK arm64 ELF 16KB／ZIP對齊／簽章及SDK28／target35／landscape均已獨立檢查。八張Profile／Followers圖為一張成功穿戴、五張catalog429、兩張登入入口，不能視為Windows互動或登入後操作；完整範圍記在`profileNavigationBuildVerification`。Profile及整體四頁目標仍未完成，沒有追加WebView操作／實機測試。
 
 名稱歷史回歸先重現父Profile仍顯示舊名，再驗證同一session的名稱快照同步、不重設導覽／計數、舊Header防倒退與明確刷新採用新服務值。原版／備用字型各103項通過、14項有意略過，三平台lint、Linux build、19項來源解析通過；沒有追加WebView操作／裝置測試，整體目標仍未完成。
 
 Creations 刷新修正的原版／備用字型各107項通過、15項有意略過；另行執行的真實公開作品 loader／egui Refresh contract 通過。三平台lint、Linux build、19項來源解析通過。原生Linux訪客實際 View All →1440px刷新→700px刷新→滑鼠滾輪→Escape回主內容已檢查六張圖，正常退出0；不代表登入後、Windows輸入或整體Profile完成。私人暱稱版940bcf9的CI46365421442與名稱歷史版a0b8f3a的CI46361775806已成功，但尚未獨立稽核其產物；已稽核的dist仍是70b4e0a。
-主 Profile 刷新修正的原版／備用字型各115項通過、15項有意略過；Linux／Windows all-target 與 Android arm64 library Clippy、Linux build、19項來源解析通過。另行執行的真實公開 ProfilePlatform／catalog／CDN 契約及 Bundle192 metadata／420px 圖片 loader 通過；先前429仍為歷史失敗，並非全面連線恢復。最終原生 Linux 六張畫面確認1440px／700px刷新、載入中標頭不跳動、原穿戴卡及圖片在後續catalog429仍保留、窄版真實滾輪捲動，正常退出0。這不證明登入後社交列表寫入、非零捲動位置刷新後還原、Windows輸入或Android裝置；已核對的dist仍為c9ea075，不含本輪修正。Profile及四頁整體仍未完成，沒有追加WebView操作／裝置測試。
+主 Profile 刷新修正的原版／備用字型各115項通過、15項有意略過；Linux／Windows all-target 與 Android arm64 library Clippy、Linux build、19項來源解析通過。另行執行的真實公開 ProfilePlatform／catalog／CDN 契約及 Bundle192 metadata／420px 圖片 loader 通過；先前429仍為歷史失敗，並非全面連線恢復。最終原生 Linux 六張畫面確認1440px／700px刷新、載入中標頭不跳動、原穿戴卡及圖片在後續catalog429仍保留、窄版真實滾輪捲動，正常退出0。另四張700px畫面確認實際拖動捲軸令名字上移20px後，按部分可見的Refresh，名字／驗證／username／計數區域在載入前中後逐像素相同；第一次同幀拖動沒有捲動，不計證據。這不證明任意位置、登入後社交列表寫入、Windows輸入或Android裝置。最新可交付dist已更新並核對至aee4d62／[CI46426917543](https://github.com/BunProject/rsblox/actions/runs/46426917543)：22張PNG、六字型、兩包checksum／授權／README／無專有字型、PE x64、APK arm64 ELF16KB／ZIP對齊／v2簽章／SDK28／target35／sensorLandscape皆通過；八張Profile／Followers為一張成功穿戴、五張429、兩張登入入口，不是Windows互動證據。完整範圍記在`profileRefreshBuildVerification`。Profile及四頁整體仍未完成，沒有追加WebView操作／裝置測試。
 
 ### 接續補全
 

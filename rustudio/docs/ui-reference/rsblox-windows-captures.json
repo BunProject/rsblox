@@ -1,5 +1,62 @@
 {
   "application": "rsblox",
+  "profileRefreshBuildVerification": {
+    "commit": "aee4d629b7e1f406b01ea745feeb51b4e8d9c319",
+    "run": "https://github.com/BunProject/rsblox/actions/runs/46426917543",
+    "ciConclusion": "success",
+    "packageSha256": {
+      "rsblox.exe": "7986254013353187eb2d1b02ad13f7637160d2724a3c0670ffee20a639842084",
+      "rsblox-android-arm64.apk": "fd5721f0c3e9639989f0ec495d0988a26998686b1604398df0b04d5657d76ac4"
+    },
+    "captureManifestSha256": {
+      "fallback": "2acbdc51fb6a02686ac142a99274c7aa7f76f5084c95d1b1f24223ffa6601c9e",
+      "portable-reference": "3fb0784dd3ce12b92cbacaf5b6cbb1af2a54d72163b4ee9dde0b5dae0b3cf57c"
+    },
+    "fontManifestSha256": "f754ec66f0d322751a8b2a9a91085b0d3a4a30ae4bcf69eb32168a52ac9aeccb",
+    "checks": [
+      "22 PNG hashes, complete decoding, requested/declared dimensions and zero exit codes independently checked.",
+      "Six font hashes match pinned local reference bytes; font manifest/deployment/package provenance match.",
+      "Both package checksums, README and notices match; no loose TTF/OTF in either package or APK.",
+      "Windows PE is x64; WEBVIEW-LICENSES.txt and font preparation tool match source after newline normalization.",
+      "APK arm64 ELF load segments independently meet16KB alignment.",
+      "APK v2 signature and ZIP alignment verify; manifest declares SDK28/target35, arm64 and sensorLandscape."
+    ],
+    "scope": "Build/startup/package evidence at aee4d62. Original/fallback source suites each pass115 tests with15 deliberately ignored live contracts. These startup captures do not exercise Refresh, social writes, creator clicks, nested Back, authenticated operations, Windows input or Android device behavior. Separate native Linux guest refresh and nonzero-offset evidence is documented in UI-PARITY.md. No additional WebView operational/native/device tests were run. Full Profile and the four-destination objective remain incomplete.",
+    "reviewedWindowsProfiles": {
+      "loadedWearingOverviews": [
+        "profile-public.png"
+      ],
+      "catalog429Overviews": [
+        "profile-public-light.png",
+        "profile-public-narrow.png",
+        "reference-fonts/profile-public.png",
+        "reference-fonts/profile-public-light.png",
+        "reference-fonts/profile-public-narrow.png"
+      ],
+      "signedOutFollowers": [
+        "profile-followers-signed-out.png",
+        "reference-fonts/profile-followers-signed-out.png"
+      ]
+    },
+    "nativeLinuxRefresh": {
+      "binarySha256": "133be4dcf2d0d1dae8d04a1023df2508f4c6cc37e833d843665a6927aad57cb9",
+      "mainCaptureSha256": {
+        "profile-main-refresh-final-after.png": "d133fe8d7bd7b0689ae02eca3047018a72ea0c7bc0433fdb76c0af3919725a8b",
+        "profile-main-refresh-final-before.png": "c63f697a1bb0780358e25e185e8bf535a85358515666910eed198c993290df77",
+        "profile-main-refresh-final-loading.png": "f11c7f47df30ec135abe119331ca081421f0f9bf5d1e106401e78919c8fb2bca",
+        "profile-main-refresh-final-narrow.png": "0e3caf4ee27a7a714fe1a93c2b7fda458ea3c6794419dcecf68e40843e6fdc0e",
+        "profile-main-refresh-final-scrolled-settled.png": "91fe316dbe6cec5e6f9bb5614faa90c0a0b5076506363705cca306e3316e024f",
+        "profile-main-refresh-final-scrolled.png": "91fe316dbe6cec5e6f9bb5614faa90c0a0b5076506363705cca306e3316e024f"
+      },
+      "nonzeroOffsetCaptureSha256": {
+        "profile-small-offset-refresh-after.png": "19216284cabff2cda82d31eb004ab7540b51f2478059c0e43ba1029cb75d5c55",
+        "profile-small-offset-refresh-before.png": "8715466e8f28c28117f278908a1a724904e1c147c761fe330e0617e8c6962d9e",
+        "profile-small-offset-refresh-loading.png": "ca59f05163748294d899a8354a48fbb93f20bf925d867fb070b09c7a001c1581",
+        "profile-small-offset-refresh-top.png": "74cee46a82d984d5c4832837ef31692471aa06ef2e6f9e8bd28bf9140a3fa567"
+      },
+      "scope": "Reviewed guest captures show retained worn cards/images after catalog429,1440px/700px refresh and wheel scrolling. A separate real scrollbar drag shifts primary-name ink bounds20px upward; a partially visible Refresh is clicked, and the name/verification/username/count region is pixel-identical before/during/after. Normal close exits0. The first same-frame drag attempt did not scroll and is not counted. This does not prove arbitrary offsets, authenticated lists, Windows input or original-client pixel parity."
+    }
+  },
   "profileNavigationBuildVerification": {
     "commit": "c9ea075f0d7e6f308bebc69219deca9d5107d7a3",
     "run": "https://github.com/BunProject/rsblox/actions/runs/46412254575",
