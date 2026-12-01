@@ -51,7 +51,8 @@ $process = $null
 $window = [IntPtr]::Zero
 $automationRoot = $null
 $steps = [System.Collections.Generic.List[object]]::new()
-$report = @{ status = 'failed'; fontMode = 'fallback'; steps = $steps; scope = 'Real Windows mouse/keyboard guest Profile, experience Servers, User creator and public 2D Avatar navigation. No authenticated writes or WebView operations.' }
+$clicks = [System.Collections.Generic.List[object]]::new()
+$report = @{ status = 'failed'; fontMode = 'fallback'; steps = $steps; clicks = $clicks; scope = 'Real Windows mouse/keyboard guest Profile, experience Servers, User creator and public 2D Avatar navigation. No authenticated writes or WebView operations.' }
 
 function Find-Control([string]$Name, [System.Windows.Automation.ControlType]$Type = $null) {
     $condition = [System.Windows.Automation.PropertyCondition]::new([System.Windows.Automation.AutomationElement]::NameProperty, $Name)
@@ -61,13 +62,13 @@ function Find-Control([string]$Name, [System.Windows.Automation.ControlType]$Typ
     return $automationRoot.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $condition)
 }
 
-function Save-Tree {
+function Save-Tree([string]$Name = 'automation-tree') {
     $elements = $automationRoot.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition)
     $nodes = @($automationRoot) + @($elements | Select-Object -First 400)
     $nodes | ForEach-Object {
         $node = $_.Current
         @{ name = $node.Name; role = $node.ControlType.ProgrammaticName; framework = $node.FrameworkId; handle = $node.NativeWindowHandle; bounds = $node.BoundingRectangle.ToString() }
-    } | ConvertTo-Json -Depth 4 | Set-Content -Encoding UTF8 (Join-Path $output 'automation-tree.json')
+    } | ConvertTo-Json -Depth 4 | Set-Content -Encoding UTF8 (Join-Path $output ($Name + '.json'))
 }
 
 function Wait-Control([string]$Name, [int]$Seconds = 15, [System.Windows.Automation.ControlType]$Type = $null, [int]$ScrollDirection = 0) {
@@ -121,6 +122,7 @@ function Click-Control([string]$Name, [int]$ScrollDirection = -1) {
             $visible = [System.Windows.Rect]::Intersect($bounds, [System.Windows.Rect]::new($origin.X + 64, $origin.Y + 86, 604, 492))
             if (!$visible.IsEmpty -and $visible.Width -gt 8 -and $visible.Height -gt 8) {
                 if ([ProfileInput]::GetForegroundWindow() -ne $window) { throw 'The rsblox window is not in the foreground.' }
+                $clicks.Add(@{ name = $Name; role = $control.Current.ControlType.ProgrammaticName; bounds = $bounds.ToString(); visible = $visible.ToString(); x = [int]($visible.X + $visible.Width / 2); y = [int]($visible.Y + $visible.Height / 2) })
                 [void][ProfileInput]::SetCursorPos([int]($visible.X + $visible.Width / 2), [int]($visible.Y + $visible.Height / 2))
                 [ProfileInput]::mouse_event(0x0002, 0, 0, 0, [UIntPtr]::Zero)
                 Start-Sleep -Milliseconds 80
@@ -165,7 +167,10 @@ function Invoke-ProfileNavigation {
         $report.reason = 'The experience opened, but Roblox did not provide the expected User creator. No creator or return-flow success is claimed.'
         return
     }
+    Save-Frame 'experience-before-servers'
+    Save-Tree 'experience-before-servers-tree'
     Click-Control 'Servers'
+    Save-Frame 'servers-click-attempt'
     if ($null -eq (Wait-Control 'Other Servers')) { throw 'The actual Servers tab click did not show its content.' }
     Save-Frame 'servers'
     Click-Control 'By Roblox' 1
@@ -210,8 +215,17 @@ try {
     $automationRoot = [System.Windows.Automation.AutomationElement]::FromHandle($window)
     Invoke-ProfileNavigation
 } catch {
-    $report.reason = $_.Exception.Message
-    throw
+    $failure = $_
+    $report.reason = $failure.Exception.Message
+    if ($window -ne [IntPtr]::Zero -and $null -ne $process -and !$process.HasExited) {
+        try {
+            Save-Frame 'failure'
+            if ($null -ne $automationRoot) { Save-Tree 'failure-tree' }
+        } catch {
+            $report.diagnosticError = $_.Exception.Message
+        }
+    }
+    throw $failure
 } finally {
     if ($null -ne $process -and !$process.HasExited) {
         if ($window -ne [IntPtr]::Zero) { [void][ProfileInput]::PostMessage($window, 0x0010, [IntPtr]::Zero, [IntPtr]::Zero) }

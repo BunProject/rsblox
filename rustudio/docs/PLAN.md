@@ -30,6 +30,10 @@ run46661642968 取得實際樹後，確認 By Roblox 被註冊成 ControlType.Te
 
 後續已授權 GET 另確認 Avatar v2 有獨立的 emotes 清單，v1/emotes 回傳實際 assetId／assetName／position，不能把 EmoteAnimation 當普通穿戴 asset 或衣物頁替代。原版 EditEmotes 是 AvatarEditor 下的獨立 route；輪盤位置、預覽、儲存／讀回與政策仍待實作，尚未寫入帳號。
 
+`a975473` 的 run46665313348 已通過創作者 Hyperlink 查找，但實體 Servers 點按後未找到 Other Servers，退出0；不算完整流程成功。腳本新增點按前後畫面、分階段 UIA 樹、實際控制項邊界／可見交集／滑鼠點位及失敗診斷，保留原本所有斷言，等待執行資料定位原因。
+
+另以`a975473` 原生執行檔（SHA256 `e61138981d020e806ee131219cb2408c48c4b79922ae5943385ccb11374920ae`） 實際驗證本人 Edit Profile → About，Ctrl+A／Backspace 只清除本機草稿，Escape／重開恢復原有簡介；Display Name 的 Clear 顯示0/20、最少3字錯誤及停用 Save，Escape 返回原 Profile 後姓名／簡介未變。再以真實點按進入本人受限作品、由快速設定開帳號管理並本機登出，詳情留在原 About 路由，原作品標題／創作者／內容／統計及已收藏狀態清除，訪客重載為 Experience not found；返回 Profile 後不再有本人編輯入口。程式正常退出0，原 env 的獨立身份讀取仍成功。僅證明此 Linux 帳號→訪客轉換與未儲存草稿路線，不是雙帳號、Windows／裝置或帳號寫入驗證。
+
 ### 當前執行項目：社交列表與連續瀏覽
 
 - [x] 服務允許操作的 Connections／Followers／Following 數量可開啟對應列表；未知／禁止狀態保留真實數量或 `—`，但不提供點按。
