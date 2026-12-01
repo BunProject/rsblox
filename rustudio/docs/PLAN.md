@@ -16,7 +16,7 @@
 
 桌面啟用既有 eframe AccessKit，遊戲卡提供實際名稱與 Button 語意及鍵盤焦點，以供 Windows UI Automation 取得控制項而非猜點按座標。新增訪客 Profile → Rocket Arena → Servers → 使用者創作者 Profile → 公開 Avatar 2D → Escape 逐層返回的 Windows 實體滑鼠／鍵盤流程與圖像／結果紀錄；公開來源前置資料缺失明記 inconclusive，不把啟動畫面、編譯或腳本存在當成流程通過。這不是原版 Windows runtime 的逐像素比較，也不新增 WebView 操作／裝置測試。
 
-本機原版／備用字型各124項通過、15項有意略過；Linux／Windows all-target 與 Android arm64 library Clippy、Linux雙 binary 建置、19項來源解析測試通過。新工具 help 與空值拒絕實際執行通過；env 格式／實際檔案讀取／錯誤不含憑證／過期匯入事件／離線隔離及原生語意樹有直接回歸。有效帳號身份及 Profile 兩分割已取得實際唯讀服務證據；Windows 新點按流程、新交付套件與原生登入／真實寫入仍待對應執行證據，不用這些本機檢查冒充。
+本機原版／備用字型各125項通過、15項有意略過；Linux／Windows all-target 與 Android arm64 library Clippy、Linux雙 binary 建置、19項來源解析測試通過。新工具 help 與空值拒絕實際執行通過；env 格式／實際檔案讀取／錯誤不含憑證／過期匯入事件／離線隔離及原生語意樹有直接回歸。有效帳號身份及 Profile 兩分割已取得實際唯讀服務證據；Windows 新點按流程、新交付套件與原生登入／真實寫入仍待對應執行證據，不用這些本機檢查冒充。
 
 已授權原生 Linux 啟動另取得非空 About、穿戴資料／圖片及 populated Following 列表；僅算指定路由啟動畫面，不算點按／返回／分頁／跨帳號端到端。實際資料揭露 games API description 為 null，以及匿名受限作品的 id/root0／genre null placeholder：已修正 catalog／detail 入口 nullable 型別，Profile 精選與詳情 metadata 改沿用目前已授權 session，匿名仍不虛構受限作品，詳情拒絕 root0。換帳號清除 actor-scoped metadata／圖片／列表／游標／收藏，舊 channel 丟棄並以新檢視者重載，保留 route／tab／scroll 身分。修正前兩個 description 回歸確實失敗，修正後批次及詳情／帳號清除測試通過；原生現有三張作品卡不再整組解析失敗。該畫面的暗色 Roblox 標誌起初被誤判為 loading／unavailable；後續實際 icons 回應為 Completed，下載的420px CDN 圖確認是服務提供的預設作品圖，不是自訂作品圖片或完整圖片政策驗證。非拉丁標題仍有缺字；私人人物資料／原始 PNG 只留本機忽略目錄。
 
@@ -25,6 +25,10 @@
 另補上實際服務提供、先前被略過的 EditAppearance／subActions：Edit Avatar 回到自己的 editor，Switch Avatar 進既有 Characters，保留自己的草稿／avatar／rules／generation；依服務順序顯示選單，未知項不顯示，disabledReason 停用，缺席／null subActions 不使整份回應失敗，不再重複自己的 Edit Avatar 入口。Edit Emotes／Edit Background 保持停用，真實操作與原版 chooser／sheet 仍待完成。新回歸修正前確實失敗；124項與跨平台 Clippy 通過。另一實際已授權 Linux 流程已點 Edit Appearance → Switch Avatar → Characters → Escape 回同一 Profile 並正常關閉0；其二進位早於最後 optional/null schema 調整。未套用角色／寫入帳號，3D 仍 HTTP403，不能宣稱 Avatar 完整可用。
 
 Windows run46653921056 兩個建置成功，正確700×600原生視窗／真實遊戲卡點按／退出0已成立，但創作者 Hyperlink 查找仍為 inconclusive；畫面實際已有 By Roblox，不能當成完整導覽成功。下一次 run46657298968 的診斷又因 .NET 未提供 ProviderDescriptionProperty 失敗，已移除該非必要欄位，保留角色／實體輸入／退出斷言，等待實際樹資料定位問題。
+
+run46661642968 取得實際樹後，確認 By Roblox 被註冊成 ControlType.Text；直接回歸也重現 egui 的 Label 而不是 Link。原因是 egui0.36 的可選文字繪製覆蓋 Link 語意。現於 User／Group 創作者繪製後恢復 Link，保留文字選取及原有站內人物／群組網址行為，未知類型仍為純文字；Windows 的 Hyperlink 與真實點按斷言不放寬。125項／兩種字型與三平台 Clippy 通過，下一次 Windows 執行才可驗證完整鏈路。
+
+後續已授權 GET 另確認 Avatar v2 有獨立的 emotes 清單，v1/emotes 回傳實際 assetId／assetName／position，不能把 EmoteAnimation 當普通穿戴 asset 或衣物頁替代。原版 EditEmotes 是 AvatarEditor 下的獨立 route；輪盤位置、預覽、儲存／讀回與政策仍待實作，尚未寫入帳號。
 
 ### 當前執行項目：社交列表與連續瀏覽
 

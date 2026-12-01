@@ -353,9 +353,17 @@ impl Details {
         if let Some(icon) = icon { ui.image((icon.id(), Vec2::splat(84.0))); }
         ui.label(bold(&game.name, 30.0));
         if let Some(m) = &self.metadata {
-            if m.creator.kind == "User" && ui.link(format!("By {}", m.creator.name)).clicked() { self.profile_request = Some(m.creator.id); }
-            if m.creator.kind == "Group" { ui.hyperlink_to(format!("By {}", m.creator.name), format!("https://www.roblox.com/communities/{}", m.creator.id)); }
-            if !matches!(m.creator.kind.as_str(), "User" | "Group") { ui.label(format!("By {}", m.creator.name)); }
+            let creator_label = format!("By {}", m.creator.name);
+            let response = match m.creator.kind.as_str() {
+                "User" => ui.link(&creator_label),
+                "Group" => ui.hyperlink_to(&creator_label, format!("https://www.roblox.com/communities/{}", m.creator.id)),
+                _ => ui.label(&creator_label),
+            };
+            if matches!(m.creator.kind.as_str(), "User" | "Group") {
+                // Selectable-text painting replaces egui's Link role; restore it after painting.
+                response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Link, ui.is_enabled(), &creator_label));
+            }
+            if m.creator.kind == "User" && response.clicked() { self.profile_request = Some(m.creator.id); }
         }
         if self.metadata.is_none() { ui.label(RichText::new(format!("By {}", game.creator)).color(style::colors(ui.ctx()).muted)); }
         ui.add_space(16.0);
@@ -431,6 +439,33 @@ mod tests {
         assert!(game.name.is_empty() && game.creator.is_empty() && game.description.is_empty());
         assert_eq!(game.place_id, 0);
         assert!(previous.send((generation, Event::Favorite(0, Ok(true)))).is_err());
+    }
+
+    #[cfg(not(target_os = "android"))]
+    #[test]
+    fn creator_links_retain_link_roles_after_selectable_text_rendering() {
+        for kind in ["User", "Group"] {
+            let ctx = egui::Context::default();
+            crate::style::install(&ctx);
+            ctx.enable_accesskit();
+            let mut details = Details::new(true);
+            details.open(&ctx, crate::catalog::test_experiences().remove(0));
+            details.metadata = Some(Metadata {
+                root_place_id: 10, name: "Experience".into(), description: None,
+                creator: Creator { id: 1, name: "Roblox".into(), kind: kind.into() },
+                playing: 0, visits: 0, max_players: 10, favorited_count: 0,
+                created: "2024-01-01".into(), updated: "2024-01-01".into(), genre: None,
+            });
+            let mut output = ctx.run_ui(egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, Vec2::new(700.0, 1000.0))),
+                ..Default::default()
+            }, |ui| { details.show(ui, None); });
+            output.textures_delta.clear();
+            let tree = output.platform_output.accesskit_update.unwrap();
+            let (_, creator) = tree.nodes.iter().find(|(_, node)| node.label() == Some("By Roblox") || node.value() == Some("By Roblox")).unwrap();
+            assert_eq!(creator.role(), egui::accesskit::Role::Link, "{kind} creator lost its link semantics");
+            assert!(creator.supports_action(egui::accesskit::Action::Click));
+        }
     }
 
     #[test]
