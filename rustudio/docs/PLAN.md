@@ -22,13 +22,13 @@
 
 後續已實際以 Linux 滑鼠／Escape 操作自己的 Following → 他人 Profile → 公開 Avatar 2D → 返回，再讀取他人的 Connections、捲動並點 Load more。追加後舊可見列區域逐像素不變，新列出現在其下方；返回順序恢復到他人主頁、自己的 Following、自己的主頁，服務停用的 Followers 點按不導覽。首次 helper 後續因非原子命令檔競爭中止，不能算全程正常退出；已改用原子發送。這不代表三種列表全政策／跨帳號或寫入完成。
 
-另補上實際服務提供、先前被略過的 EditAppearance／subActions：Edit Avatar 回到自己的 editor，Switch Avatar 進既有 Characters，保留自己的草稿／avatar／rules／generation；依服務順序顯示選單，未知項不顯示，disabledReason 停用，缺席／null subActions 不使整份回應失敗，不再重複自己的 Edit Avatar 入口。Edit Emotes／Edit Background 保持停用，真實操作與原版 chooser／sheet 仍待完成。新回歸修正前確實失敗；124項與跨平台 Clippy 通過。另一實際已授權 Linux 流程已點 Edit Appearance → Switch Avatar → Characters → Escape 回同一 Profile 並正常關閉0；其二進位早於最後 optional/null schema 調整。未套用角色／寫入帳號，3D 仍 HTTP403，不能宣稱 Avatar 完整可用。
+另補上實際服務提供、先前被略過的 EditAppearance／subActions：Edit Avatar 回到自己的 editor，Switch Avatar 進既有 Characters，保留自己的草稿／avatar／rules／generation；依服務順序顯示選單，未知項不顯示，disabledReason 停用，缺席／null subActions 不使整份回應失敗，不再重複自己的 Edit Avatar 入口。該階段 Edit Emotes／Edit Background 停用；後續 Edit Emotes 已接原生配置（見下方紀錄），Edit Background 與原版 chooser／sheet 仍待完成。新回歸修正前確實失敗；124項與跨平台 Clippy 通過。另一實際已授權 Linux 流程已點 Edit Appearance → Switch Avatar → Characters → Escape 回同一 Profile 並正常關閉0；其二進位早於最後 optional/null schema 調整。未套用角色／寫入帳號，3D 仍 HTTP403，不能宣稱 Avatar 完整可用。
 
 Windows run46653921056 兩個建置成功，正確700×600原生視窗／真實遊戲卡點按／退出0已成立，但創作者 Hyperlink 查找仍為 inconclusive；畫面實際已有 By Roblox，不能當成完整導覽成功。下一次 run46657298968 的診斷又因 .NET 未提供 ProviderDescriptionProperty 失敗，已移除該非必要欄位，保留角色／實體輸入／退出斷言，等待實際樹資料定位問題。
 
 run46661642968 取得實際樹後，確認 By Roblox 被註冊成 ControlType.Text；直接回歸也重現 egui 的 Label 而不是 Link。原因是 egui0.36 的可選文字繪製覆蓋 Link 語意。現於 User／Group 創作者繪製後恢復 Link，保留文字選取及原有站內人物／群組網址行為，未知類型仍為純文字；Windows 的 Hyperlink 與真實點按斷言不放寬。125項／兩種字型與三平台 Clippy 通過，下一次 Windows 執行才可驗證完整鏈路。
 
-後續已授權 GET 另確認 Avatar v2 有獨立的 emotes 清單，v1/emotes 回傳實際 assetId／assetName／position，不能把 EmoteAnimation 當普通穿戴 asset 或衣物頁替代。原版 EditEmotes 是 AvatarEditor 下的獨立 route；輪盤位置、預覽、儲存／讀回與政策仍待實作，尚未寫入帳號。
+後續已授權 GET 另確認 Avatar v2 有獨立的 emotes 清單，v1/emotes 回傳實際 assetId／assetName／position，不能把 EmoteAnimation 當普通穿戴 asset 或衣物頁替代。原版 EditEmotes 是 AvatarEditor 下的獨立 route；當時輪盤位置、預覽、儲存／讀回與政策待實作；現已補原生配置與儲存後驗證邏輯，動畫／政策變體及實際存檔驗證仍未完成，尚未寫入帳號。
 
 `a975473` 的 run46665313348 已通過創作者 Hyperlink 查找，但實體 Servers 點按後未找到 Other Servers，退出0；不算完整流程成功。腳本新增點按前後畫面、分階段 UIA 樹、實際控制項邊界／可見交集／滑鼠點位及失敗診斷，保留原本所有斷言，等待執行資料定位原因。
 
@@ -68,6 +68,14 @@ run46669057329 已保留正常退出0及 failure frame/tree，但在 Servers 前
 
 實際 Linux 二進位 `f4d445df00f0f1438a33b2c1555f88475579444f50c94942df3fcd22f210076d` 從 Profile 點 Avatar，僅本機移除帽子後已呈現真實2D／3D草稿；實體旋轉／縮放改變模型，Reset 逐像素還原草稿區 `(112,234,480,665)`，Discard 逐像素還原原本2D／3D、帽子與未儲存狀態。前後完整 Avatar服務讀回相同，退出0。中間一輪真實429保留為錯誤證據，不當作成功；服務恢復後再實際重試通過。未按 Apply／Redraw／照片Save，也未操作WebView。兩種字型各141項、三平台 Clippy／Linux雙binary／19項parser通過。照片相機／表情／真正存圖、背景、各body／refinement變體、Windows登入預覽、裝置與完整原版行為仍未完成；本機證據不外推其他平台。f1d9987的run46888071625已雙工作成功；22啟動圖／15導覽圖的解碼、尺寸、雜湊與退出狀態，以及實際guest report passed／退出0／fallback／五次實體點按已核對。早期servers圖仍在wheel移動，改以離開前實際click-3-hover圖比返回區，除By Roblox hover底線140像素外皆相同；不是無條件逐像素一致。已檢查雙x64 EXE／空範本與工具告示／六字型雜湊與無散裝字型、APK v2／單簽章／ZIP16KB／兩個arm64 ELF的LOAD0x4000／SDK28／target35／sensorLandscape0x6，dist同步這組已核對bytes；記錄在avatarDraftBuildVerification，不代表Windows登入草稿預覽。
 
+### Profile Edit Emotes：真實配置與獨立草稿
+
+接上原版 bundled21#46342／deferred22#5128 的 Edit Emotes 入口，仍依服務 action／本人權限／disabledReason 決定可用；不是轉到無法穿戴的 EmoteAnimation 服飾項目。原生 editor 顯示八格、實際已裝備及擁有的表情，沿用庫存／分頁／縮圖／重試；可在本機配置／移除、單獨 Save／Discard、Back／Escape 保留草稿，不替換自己的 Avatar／rules／generation 或服飾／body 草稿。
+
+GET v4/avatar?selectionTypes=3 取得實際配置；使用者 Save 才 PATCH v4/avatar，只送 UpdateEmotes 與完整 emoteRequestModels。僅在 success:true、無 invalidEmotes 且重新讀回 slot／asset 配置相同時成功；拒絕／讀回不符保留草稿，驗證失敗停止後續儲存。相同 ID 新 session／舊成功失敗、空配置、metadata 更名及服飾草稿隔離有回歸。重讀原本使 Slot8 由491px移至519px並刪掉已載入卡片，已以先失敗後通過的測試改為保留內容、固定 loading 幾何及停用寫入。
+
+實際 Linux binary `ce850c5a9a6ade6ce74fafe3a62a4e168ab66e6408b6042fc11dbedbf5bf5bbe` 以實體滑鼠從本人 Profile 選單進入、移除／重讀／返回／重開保留，選擇擁有表情配置空格，另建立本機 body 草稿；重開後兩項皆未儲存，Discard emotes 只清除表情草稿，body 草稿仍在，再單獨 Discard body。寬版還原 `(520,380,1410,650)`、重讀保留 `(520,470,1410,650)`；700×600 捲動／選格／移除／Discard 還原 `(96,86,650,270)`，均逐像素核對，窄版範圍排除 hover 會改變的 scrollbar。前後完整 Avatar model／configurations 相同，退出0；未按 Save emotes／Apply／Redraw／照片 Save，未操作 WebView。兩種字型各145通過／15有意略過，Linux／Windows／Android Clippy、Linux雙binary及19項parser通過。實際存檔、表情 pose／動畫、原版 wheel／sheet、其他帳號及裝置仍待驗證；照片／背景與完整四頁目標未完成，dist仍是已稽核的 f1d9987。
+
 ### 當前執行項目：社交列表與連續瀏覽
 
 - [x] 服務允許操作的 Connections／Followers／Following 數量可開啟對應列表；未知／禁止狀態保留真實數量或 `—`，但不提供點按。
@@ -90,7 +98,7 @@ Windows／Android 建置 [46232589302](https://github.com/BunProject/rsblox/acti
 - [ ] 依原版與服務共同允許的 Actions／contextual 操作接上真實行為、登入入口、不可用與確認狀態；不把單一 compiled flag 或服務 action 字串當成所有執行變體的證明。
 - [x] 依實際 Actions 順序呈現主要按鈕與 contextual 選單；入口接受實測的平面／分組清單，未知動作不冒充可用控制項。
 - [x] 接上實際 EditAppearance／optional subActions 選單與 disabledReason：依服務順序，Edit Avatar 沿用自己的 editor，Switch Avatar 進既有 Characters；保留自己的草稿與既有 Profile 返回，未知項不顯示，不重複本人入口。
-- [ ] 補全 Edit Emotes／Edit Background 的實際目的頁與操作、Switch Avatar 原版 chooser／sheet／權限，以及已授權角色套用；目前前兩項停用，Characters 導覽不代表已套用角色。
+- [ ] 補全 Edit Emotes 的 pose／動畫與實際存檔驗證、Edit Background 的目的頁與操作、Switch Avatar 原版 chooser／sheet／權限，以及已授權角色套用；Edit Emotes 已接原生八格配置／獨立草稿，Edit Background 仍停用，Characters 導覽不代表已套用角色。
 - [x] 接上請求、接受／忽略／移除、封鎖／解除封鎖的實際 session API 路徑；Profile 的 request origin 為 UserProfile，Connections 搜尋保留 PlayerSearch。
 - [x] 寫入期間停用重複操作與重新整理；僅在 API 成功後顯示成功並重取 Profile，切換帳號清除並丟棄舊成功／失敗回應。
 - [x] 未登入操作開啟既有登入視窗；Block 先確認，Cancel／Escape 不寫入且不離開 Profile；Pending／CannotAddFriend 保持停用，自己的 Avatar 入口不重複且保留各分頁導覽。

@@ -6,6 +6,9 @@ use crate::account::{Result, RobloxSession};
 use crate::avatar_api::{self as api, Avatar, ImageKey, InventoryPage, Mutation, Outfit, Rules};
 use crate::style::{self, BLUE, bold};
 
+#[path = "avatar_emotes.rs"]
+mod emotes;
+
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 enum Category {
     #[default]
@@ -14,6 +17,7 @@ enum Category {
     Accessories,
     Body,
     Animations,
+    Emotes,
     Characters,
 }
 
@@ -24,6 +28,7 @@ impl Category {
             Self::Accessories => &[8, 41, 42, 43, 44, 45, 46, 47, 76, 77, 88, 89, 90, 19],
             Self::Body => &[79, 17, 18, 27, 28, 29, 30, 31],
             Self::Animations => &[51, 55, 53, 52, 50, 48, 54, 78, 61],
+            Self::Emotes => &[61],
             _ => &[],
         }
     }
@@ -44,6 +49,8 @@ enum Event {
     Avatar(Result<Avatar>),
     Rules(Result<Rules>),
     Outfits(Result<Vec<Outfit>>),
+    Emotes(Result<Vec<api::Emote>>),
+    EmotesSaved(Result<()>, Result<Vec<api::Emote>>),
     Loaded,
     Inventory(u32, Result<InventoryPage>),
     Images(Result<Vec<(ImageKey, egui::ColorImage)>>),
@@ -57,6 +64,12 @@ pub(crate) struct AvatarEditor {
     saving: bool,
     avatar: Option<Avatar>,
     draft: Option<Avatar>,
+    emotes: Option<Vec<api::Emote>>,
+    emote_draft: Option<Vec<api::Emote>>,
+    emote_requested: bool,
+    emote_loading: bool,
+    emote_error: Option<String>,
+    emote_slot: u8,
     rules: Option<Rules>,
     outfits: Vec<Outfit>,
     inventory: HashMap<u32, InventoryPage>,
@@ -87,6 +100,7 @@ impl AvatarEditor {
         Self {
             session: None, user_id: None, loading: false, saving: false,
             avatar: None, draft: None, rules: None, outfits: Vec::new(),
+            emotes: None, emote_draft: None, emote_requested: false, emote_loading: false, emote_error: None, emote_slot: 1,
             inventory: HashMap::new(), inventory_loading: HashSet::new(), inventory_errors: HashMap::new(),
             textures: HashMap::new(), asked: HashSet::new(), pending_images: 0,
             viewer: crate::avatar3d::Viewer::new(offline),
@@ -100,6 +114,12 @@ impl AvatarEditor {
         self.category = Category::Characters;
         self.search.clear();
         self.asset_type = 0;
+    }
+
+    pub fn open_emotes(&mut self) {
+        self.category = Category::Emotes;
+        self.search.clear();
+        self.asset_type = 61;
     }
 
     pub fn sync_session(&mut self, ctx: &egui::Context, session: Option<Arc<RobloxSession>>) {
@@ -138,6 +158,10 @@ impl AvatarEditor {
         self.inventory.clear();
         self.inventory_errors.clear();
         self.inventory_loading.clear();
+        self.emotes = None;
+        self.emote_requested = false;
+        self.emote_loading = false;
+        self.emote_error = None;
         self.loading = true;
         self.error = None;
         let (session, tx, generation, ctx) = (self.session.clone(), self.tx.clone(), self.generation, ctx.clone());
@@ -189,6 +213,8 @@ impl AvatarEditor {
                     Ok(outfits) => self.outfits = outfits,
                     Err(error) => self.error = Some(error),
                 },
+                Event::Emotes(result) => self.received_emotes(result),
+                Event::EmotesSaved(result, current) => self.saved_emotes(result, current),
                 Event::Loaded => {
                     self.loading = false;
                     if let Some(user) = self.user_id { self.request_images(ctx, vec![ImageKey::Avatar(user)]); }
@@ -425,7 +451,7 @@ impl AvatarEditor {
         }
         ui.horizontal_wrapped(|ui| {
             for (category, label) in [(Category::Wearing, "Currently Wearing"), (Category::Clothing, "Clothing"),
-                (Category::Accessories, "Accessories"), (Category::Body, "Head & Body"), (Category::Animations, "Animations")] {
+                (Category::Accessories, "Accessories"), (Category::Body, "Head & Body"), (Category::Animations, "Animations"), (Category::Emotes, "Emotes")] {
                 if ui.selectable_label(self.category == category, label).clicked() {
                     self.category = category; self.search.clear();
                     self.asset_type = category.types().first().copied().unwrap_or(0);
@@ -457,6 +483,8 @@ impl AvatarEditor {
             });
             self.load_inventory(&ctx, false);
         }
+        let editing_emotes = self.asset_type == 61 && self.category != Category::Wearing;
+        if editing_emotes && !self.emote_controls(ui) { return; }
         ui.add(egui::TextEdit::singleline(&mut self.search).hint_text("Search your items").desired_width(f32::INFINITY));
         ui.add_space(10.0);
         let source = match self.category {
@@ -479,14 +507,25 @@ impl AvatarEditor {
         let width = ((ui.available_width() - 12.0 * (columns - 1) as f32) / columns as f32).floor();
         egui::Grid::new(("wardrobe", self.category as u8, self.asset_type)).spacing(Vec2::new(12.0, 18.0)).show(ui, |ui| {
             for (index, asset) in items.iter().enumerate() {
-                let selected = self.draft.as_ref().is_some_and(|avatar| avatar.wearing(asset.id));
-                let response = item_card(ui, &asset.name, self.textures.get(&ImageKey::Asset(asset.id)), selected, width);
-                if response.clicked() && self.can_edit() {
+                let selected = match editing_emotes {
+                    true => self.emote_draft.as_ref().is_some_and(|emotes| emotes.iter().any(|emote| emote.position == self.emote_slot && emote.asset_id == asset.id)),
+                    false => self.draft.as_ref().is_some_and(|avatar| avatar.wearing(asset.id)),
+                };
+                let response = ui.add_enabled_ui(!editing_emotes || self.can_edit_emotes(), |ui|
+                    item_card(ui, &asset.name, self.textures.get(&ImageKey::Asset(asset.id)), selected, width)).inner;
+                if response.clicked() && editing_emotes && self.can_edit_emotes() {
+                    let emotes = self.emote_draft.as_mut().unwrap();
+                    emotes.retain(|emote| emote.position != self.emote_slot);
+                    emotes.push(api::Emote { asset_id: asset.id, asset_name: asset.name.clone(), position: self.emote_slot });
+                    emotes.sort_by_key(|emote| emote.position);
+                    self.status = None;
+                }
+                if response.clicked() && !editing_emotes && self.can_edit() {
                     self.error = self.draft.as_mut().unwrap().toggle(asset, self.rules.as_ref().unwrap()).err();
                 }
                 response.context_menu(|ui| {
                     ui.label(&asset.name);
-                    if selected && ui.button("Adjust item").clicked() {
+                    if selected && !editing_emotes && ui.button("Adjust item").clicked() {
                         self.item_editor = Some(asset.id);
                         ui.close();
                     }

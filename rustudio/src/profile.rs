@@ -99,9 +99,9 @@ impl ProfileAction {
 
     fn enabled(self, can_edit: bool, can_alias: bool) -> bool {
         let supported = matches!(self, Self::AddFriend | Self::AcceptFriendRequest | Self::IgnoreFriendRequest
-            | Self::Unfriend | Self::Block | Self::Unblock | Self::EditAvatar | Self::EditProfile | Self::EditAlias | Self::SwitchAvatar | Self::QrCode)
+            | Self::Unfriend | Self::Block | Self::Unblock | Self::EditAvatar | Self::EditProfile | Self::EditAlias | Self::SwitchAvatar | Self::EditEmotes | Self::QrCode)
             || (matches!(self, Self::Report | Self::ViewInventory | Self::ViewFavorites) && cfg!(not(target_os = "android")));
-        supported && (!matches!(self, Self::EditAvatar | Self::EditProfile | Self::SwitchAvatar | Self::QrCode) || can_edit)
+        supported && (!matches!(self, Self::EditAvatar | Self::EditProfile | Self::SwitchAvatar | Self::EditEmotes | Self::QrCode) || can_edit)
             && (self != Self::EditAlias || can_alias)
     }
 
@@ -412,6 +412,7 @@ enum Tab { About, AboutDetails, EditProfile, EditBio, EditDisplayName, Creations
 pub(crate) enum Action {
     Back, Avatar(u64), Experience(u64), Profile(u64), Login,
     SwitchAvatar,
+    EditEmotes,
     QrCode,
     #[cfg(not(target_os = "android"))] Report(u64),
     #[cfg(not(target_os = "android"))] Username,
@@ -844,6 +845,7 @@ impl Profile {
         }
         if action == ProfileAction::EditAvatar { return Some(Action::Avatar(self.user.unwrap())); }
         if action == ProfileAction::SwitchAvatar { return Some(Action::SwitchAvatar); }
+        if action == ProfileAction::EditEmotes { return Some(Action::EditEmotes); }
         if action == ProfileAction::QrCode { return Some(Action::QrCode); }
         if action == ProfileAction::EditProfile {
             self.tab = Tab::EditProfile;
@@ -2335,7 +2337,7 @@ pub(crate) mod tests {
         }).collect();
         assert!(labels.contains(&"Edit Avatar") && labels.contains(&"Edit Emotes") && labels.contains(&"Switch Avatar") && labels.contains(&"Edit Background"));
         assert!(!labels.contains(&"UnknownAction"));
-        assert!(click_profile(&mut profile, &ctx, 700.0, "Edit Emotes").is_none());
+        assert!(matches!(click_profile(&mut profile, &ctx, 700.0, "Edit Emotes"), Some(Action::EditEmotes)));
         assert!(profile.writing.is_none() && profile.tab == Tab::About);
         egui::Popup::close_all(&ctx);
         click_profile(&mut profile, &ctx, 700.0, "Edit Appearance");

@@ -39,11 +39,12 @@ The Avatar page has a responsive preview/wardrobe layout, with stacked panels on
 - **Clothing:** layered tops/bottoms/outerwear/shoes and classic shirts/pants/T-shirts.
 - **Accessories:** hats, hair, face/neck/shoulder/front/back/waist accessories, eyebrows, eyelashes, makeup and gear.
 - **Head & Body:** R6/R15, server-bounded height/width/head/body-type/proportion sliders, full body-color palette and custom RGB picker with all-body/per-region selection, and individual body parts/heads/faces.
-- **Animations:** equipped/owned movement animations, moods and an emote inventory browser.
+- **Animations:** equipped/owned movement animations and moods.
+- **Emotes:** Profile's service-provided Edit Emotes action opens a native eight-slot editor. Select a slot, assign an owned inventory item or remove it, then use separate **Save emotes** / **Discard emote changes**. Clothing/body drafts remain separate; closing and reopening from Profile retains both drafts. Reload keeps known slots/items and pending edits in place.
 - **Adjust item:** supported accessory position/rotation/scale using the server's refinement bounds; layered-clothing order/puffiness; dynamic-head facial-animation toggle. Existing metadata is retained when wearing or saving assets.
 - **Characters:** search, wear, create from the draft, rename, replace and delete, with confirmation dialogs for replacement/deletion.
 
-Edits remain local until **Apply changes**. **Discard changes** restores the loaded state. Wear limits and exclusive slots come from Roblox's rules. New layered clothing gets required ordering metadata. Saving/renaming/deleting a character or redrawing the thumbnail does not silently discard an existing draft.
+Body/clothing edits remain local until **Apply changes**; emote slots remain local until **Save emotes**. **Discard changes** restores the loaded state. Wear limits and exclusive slots come from Roblox's rules. New layered clothing gets required ordering metadata. Saving/renaming/deleting a character or redrawing the thumbnail does not silently discard an existing draft.
 
 Applying a draft uses several API mutations, not an atomic transaction. If one fails, earlier mutations may already have succeeded. The app reloads the actual avatar and keeps the draft so the user can inspect/retry remaining differences. If verification itself fails, further writes are disabled until Reload succeeds. The error is displayed, not silently treated as a successful save.
 
@@ -57,7 +58,9 @@ Export OBJ/MTL/texture references resolve bare CDN identifiers on their own XOR 
 
 The current 3D endpoint rejects anonymous requests. `--avatar-user` intentionally skips saved-login restore, so use its **2D** option for anonymous public inspection. This is a static server-exported mesh with interactive viewing, not a local skeletal rig, animation runtime or draft clothing-deformation solver. Failed/missing item images can also be retried explicitly.
 
-Emote-wheel slot editing, local 3D animation playback, marketplace purchases and accessory-adjustment gizmos are not implemented. These are not represented by fake working controls. Original-client pixel parity has not been established against a running official client screenshot. The editor is not claimed to be the complete official Avatar experience.
+Emote configuration uses explicit authenticated GET `/v4/avatar?selectionTypes=3`, preserving actual slot IDs/names rather than treating emotes as wearable assets. A user-driven PATCH `/v4/avatar` sends only `UpdateEmotes` and the complete `emoteRequestModels` array. Success requires `success:true`, no reported invalid emotes and actual matching slot/asset readback. Failures retain the draft; failed verification disables further saving until Reload succeeds. Original Profile routing is backed by bundled21#46342 and deferred22#5128; the v4 wire model is additionally cross-checked against public schema/source references, not inferred from the old wearable limit. No live account save has been performed. The general Avatar viewer does not preview the selected emote's pose.
+
+Local 3D emote/animation playback, marketplace purchases and accessory-adjustment gizmos are not implemented. These are not represented by fake working controls. Original-client pixel parity has not been established against a running official client screenshot. The editor is not claimed to be the complete official Avatar experience.
 
 `--avatar-user USER_ID` is an explicit, read-only **public avatar preview** for inspection/screenshots. It skips automatic saved-login restoration, does not use sample inventory as a real account, and cannot change that user's avatar.
 
@@ -70,7 +73,7 @@ The official Swagger JSON endpoints require a **trailing slash**:
 - `https://avatar.roblox.com/docs/json/v3/`
 - `https://inventory.roblox.com/docs/json/v2/`
 
-The mutation paths/payloads were checked against these schemas. In particular, v3 outfit updates use **PATCH `/v3/outfits/{id}`**, not `/rename` or `/update` POST routes. Wearing a character reads its details and applies the description. Outfit pagination uses `paginationToken`; inventory uses `nextPageCursor`.
+The legacy wardrobe mutation paths/payloads were checked against these schemas. In particular, v3 outfit updates use **PATCH `/v3/outfits/{id}`**, not `/rename` or `/update` POST routes. Wearing a character reads its details and applies the description. Outfit pagination uses `paginationToken`; inventory uses `nextPageCursor`.
 
 | Operation | Endpoint |
 | --- | --- |

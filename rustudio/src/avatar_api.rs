@@ -227,6 +227,56 @@ pub(crate) fn outfits(session: &RobloxSession, user: u64) -> Result<Vec<Outfit>>
     Err("Roblox returned too many outfit pages. Please refresh.".into())
 }
 
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct Emote {
+    pub asset_id: u64,
+    #[serde(skip_serializing)]
+    pub asset_name: String,
+    pub position: u8,
+}
+
+pub(crate) fn emotes(session: &RobloxSession) -> Result<Vec<Emote>> {
+    #[derive(Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct Definition { avatar_configurations: Configuration }
+    #[derive(Deserialize)]
+    struct Configuration { emotes: Vec<Emote> }
+    let definition: Definition = session.get(&format!("{BASE}/v4/avatar?selectionTypes=3"))?;
+    let mut emotes = definition.avatar_configurations.emotes;
+    let mut positions = std::collections::HashSet::new();
+    if emotes.iter().any(|emote| emote.asset_id == 0 || !(1..=8).contains(&emote.position) || !positions.insert(emote.position)) {
+        return Err("Roblox returned invalid emote slots.".into());
+    }
+    emotes.sort_by_key(|emote| emote.position);
+    Ok(emotes)
+}
+
+#[derive(Deserialize)]
+struct EmoteUpdate {
+    success: bool,
+    validation: Option<EmoteValidation>,
+}
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct EmoteValidation { invalid_emotes: Vec<Value> }
+impl EmoteUpdate {
+    fn accepted(self) -> Result<()> {
+        if !self.success || self.validation.is_some_and(|validation| !validation.invalid_emotes.is_empty()) {
+            return Err("Roblox did not accept this emote configuration. Reload and try again.".into());
+        }
+        Ok(())
+    }
+}
+
+pub(crate) fn save_emotes(session: &RobloxSession, emotes: &[Emote]) -> Result<()> {
+    let response: Value = session.patch(&format!("{BASE}/v4/avatar"), &json!({
+        "updateTypes": ["UpdateEmotes"],
+        "avatarDefinition": {"updateAvatarConfig": {"emoteRequestModels": emotes}},
+    }))?;
+    crate::diagnostics::decode::<EmoteUpdate>(response, &format!("{BASE}/v4/avatar"))?.accepted()
+}
+
 pub(crate) fn inventory(session: &RobloxSession, type_id: u32, type_name: &str, cursor: Option<&str>) -> Result<InventoryPage> {
     let mut url = url::Url::parse(&format!("https://inventory.roblox.com/v2/users/{}/inventory/{type_id}", session.profile.id)).unwrap();
     url.query_pairs_mut().append_pair("limit", "50").append_pair("sortOrder", "Desc");
@@ -336,6 +386,19 @@ pub(crate) fn thumbnail_images(keys: &[ImageKey], catalog_size: u16) -> Result<V
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
+
+    #[test]
+    fn emote_configurations_serialize_only_slots_and_reject_service_rejections() {
+        let emote: Emote = serde_json::from_value(json!({"assetId":3576686446_u64,"assetName":"Hello","position":1})).unwrap();
+        assert_eq!(json!([emote]), json!([{"assetId":3576686446_u64,"position":1}]));
+        for value in [json!({"success":true,"validation":null}), json!({"success":true,"validation":{"invalidEmotes":[]}})] {
+            assert!(serde_json::from_value::<EmoteUpdate>(value).unwrap().accepted().is_ok());
+        }
+        for value in [json!({"success":false,"validation":null}), json!({"success":true,"validation":{"invalidEmotes":[{"assetId":3576686446_u64,"position":1,"error":"not owned"}]}})] {
+            assert!(serde_json::from_value::<EmoteUpdate>(value).unwrap().accepted().is_err());
+        }
+        assert!(serde_json::from_value::<EmoteUpdate>(json!({"validation":null})).is_err());
+    }
 
     #[test]
     fn draft_render_requests_keep_the_actual_body_assets_and_accessory_metadata_without_applying_them() {
