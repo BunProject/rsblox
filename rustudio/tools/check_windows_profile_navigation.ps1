@@ -128,6 +128,8 @@ function Click-Control([string]$Name, [int]$ScrollDirection = -1) {
                 if ([ProfileInput]::GetForegroundWindow() -ne $window) { throw 'The rsblox window is not in the foreground.' }
                 $clicks.Add(@{ name = $Name; role = $control.Current.ControlType.ProgrammaticName; bounds = $bounds.ToString(); visible = $visible.ToString(); x = [int]($visible.X + $visible.Width / 2); y = [int]($visible.Y + $visible.Height / 2) })
                 [void][ProfileInput]::SetCursorPos([int]($visible.X + $visible.Width / 2), [int]($visible.Y + $visible.Height / 2))
+                Start-Sleep -Milliseconds 200
+                Save-Frame ('click-' + $clicks.Count + '-hover')
                 [ProfileInput]::mouse_event(0x0002, 0, 0, 0, [UIntPtr]::Zero)
                 Start-Sleep -Milliseconds 80
                 [ProfileInput]::mouse_event(0x0004, 0, 0, 0, [UIntPtr]::Zero)
@@ -176,6 +178,8 @@ function Invoke-ProfileNavigation {
     Click-Control 'Servers'
     Save-Frame 'servers-click-attempt'
     if ($null -eq (Wait-Control 'Other Servers')) { throw 'The actual Servers tab click did not show its content.' }
+    Wheel -1
+    Start-Sleep -Milliseconds 350
     Save-Frame 'servers'
     Click-Control 'By Roblox' 1
     if ($null -eq (Wait-Control 'View Avatar' 45)) { throw 'The actual User creator click did not open internal Profile.' }

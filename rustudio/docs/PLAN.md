@@ -42,6 +42,8 @@ run46669057329 已保留正常退出0及 failure frame/tree，但在 Servers 前
 
 另以已發佈 `01c6141` 實際在本人穿戴清單移除一頂帽子（僅本機草稿），經 Following → 他人 Profile → 唯讀3D後，返回並重開本人 Avatar，原未儲存草稿與本人已儲存模型仍保留；穿戴清單區域逐像素相同。實際 Discard changes 恢復帽子、Apply／Discard 停用，再返回原 Profile 並正常退出0。未按 Apply／Redraw／帳號寫入；此例證明他人3D與自己的草稿隔離，不是雙帳號或草稿即時3D變形。
 
+`426899a` / run46857026157 的實體 Servers 選擇及 Other Servers 節點已成立；但後續 By Roblox 點按未進入 Profile、退出0，仍不算完整成功。Servers 圖只看到已選分頁、內容仍在折線下方，不能當成可見伺服器清單驗證。創作者 Hyperlink／邊界已正確；現於 SetCursorPos 後等待200ms並保留每次按下前的真實 hover 圖（egui-winit 的按鍵事件使用最後 CursorMoved 位置），另在 Servers 擷取前實際捲入內容；尚不宣稱這已證明單一原因或修通全程。
+
 ### 當前執行項目：社交列表與連續瀏覽
 
 - [x] 服務允許操作的 Connections／Followers／Following 數量可開啟對應列表；未知／禁止狀態保留真實數量或 `—`，但不提供點按。
