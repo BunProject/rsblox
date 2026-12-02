@@ -66,7 +66,7 @@ run46669057329 已保留正常退出0及 failure frame/tree，但在 Servers 前
 
 原版 #46480／#46481／#46573 的照片儲存使用 Closeup／FullBody、emote、FOV／Y rotation／distance，且只在 NoPromptApplyProfileConfiguration 成功後刷新，不能以裁切已儲存模型替代。已先打通目前本機 Avatar 草稿的真實 render：固定 POST avatar/v1/avatar/render，以實際 asset／meta、RGB、scale、rig 分別請求3d／2d，沿用既有 bounded CDN／OBJ／MTL pipeline；另提供固定唯讀 avatar-preview CLI，不開放任意 POST。350ms debounce、不重送未變更草稿、相機保留、過期成功／錯誤、同 ID 新 session、他人隔離及 Discard 皆有直接回歸；載入 spinner 原本讓下方控制項由410px跳到224px，已以失敗前／通過後測試修正，2D 維持正方形。
 
-實際 Linux 二進位 `f4d445df00f0f1438a33b2c1555f88475579444f50c94942df3fcd22f210076d` 從 Profile 點 Avatar，僅本機移除帽子後已呈現真實2D／3D草稿；實體旋轉／縮放改變模型，Reset 逐像素還原草稿區 `(112,234,480,665)`，Discard 逐像素還原原本2D／3D、帽子與未儲存狀態。前後完整 Avatar服務讀回相同，退出0。中間一輪真實429保留為錯誤證據，不當作成功；服務恢復後再實際重試通過。未按 Apply／Redraw／照片Save，也未操作WebView。兩種字型各141項、三平台 Clippy／Linux雙binary／19項parser通過。照片相機／表情／真正存圖、背景、各body／refinement變體、Windows登入預覽、裝置與完整原版行為仍未完成；dist暫留上一組已稽核的c3b2f7e，不把本機證據當作新套件交付。
+實際 Linux 二進位 `f4d445df00f0f1438a33b2c1555f88475579444f50c94942df3fcd22f210076d` 從 Profile 點 Avatar，僅本機移除帽子後已呈現真實2D／3D草稿；實體旋轉／縮放改變模型，Reset 逐像素還原草稿區 `(112,234,480,665)`，Discard 逐像素還原原本2D／3D、帽子與未儲存狀態。前後完整 Avatar服務讀回相同，退出0。中間一輪真實429保留為錯誤證據，不當作成功；服務恢復後再實際重試通過。未按 Apply／Redraw／照片Save，也未操作WebView。兩種字型各141項、三平台 Clippy／Linux雙binary／19項parser通過。照片相機／表情／真正存圖、背景、各body／refinement變體、Windows登入預覽、裝置與完整原版行為仍未完成；本機證據不外推其他平台。f1d9987的run46888071625已雙工作成功；22啟動圖／15導覽圖的解碼、尺寸、雜湊與退出狀態，以及實際guest report passed／退出0／fallback／五次實體點按已核對。早期servers圖仍在wheel移動，改以離開前實際click-3-hover圖比返回區，除By Roblox hover底線140像素外皆相同；不是無條件逐像素一致。已檢查雙x64 EXE／空範本與工具告示／六字型雜湊與無散裝字型、APK v2／單簽章／ZIP16KB／兩個arm64 ELF的LOAD0x4000／SDK28／target35／sensorLandscape0x6，dist同步這組已核對bytes；記錄在avatarDraftBuildVerification，不代表Windows登入草稿預覽。
 
 ### 當前執行項目：社交列表與連續瀏覽
 

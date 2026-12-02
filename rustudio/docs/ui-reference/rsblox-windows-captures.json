@@ -1,5 +1,45 @@
 {
   "application": "rsblox",
+  "avatarDraftBuildVerification": {
+    "commit": "f1d9987f21dd5f08b46620d5ad82bc24c3fe1f35",
+    "run": "https://github.com/BunProject/rsblox/actions/runs/46888071625",
+    "ciConclusion": "success",
+    "packageSha256": {
+      "rsblox.exe": "ec66e023b20d534a4e8e740d6a4ace1fcb6aab61b1461782245fc2e78c79a501",
+      "rsblox-account.exe": "7d215a0f15f7735aedf63ec7b590e5fb9202d2dcafaace6db3bceed8ade1f319",
+      "rsblox-android-arm64.apk": "04c0967eb67808f6c9909c759148aef73a24f750e98564195f050118de723bc7"
+    },
+    "startupPngsDecodedAndChecked": 22,
+    "navigationPngsDecodedAndChecked": 15,
+    "navigationStatus": "passed",
+    "navigationExitCode": 0,
+    "navigationFontMode": "fallback",
+    "physicalClicks": 5,
+    "navigationScope": "Guest user1 Profile, Rocket Arena Servers, User creator, public 2D Avatar and Back/Escape. No authenticated writes or WebView operations.",
+    "serversReturnComparison": {
+      "baseline": "profile-navigation/click-3-hover.png",
+      "returned": "profile-navigation/servers-return.png",
+      "crop": [96, 86, 650, 575],
+      "onlyDifference": "140 pixels of the By Roblox hover underline at [97,279,167,281]; every other pixel is identical.",
+      "earlierServersPng": "Captured while wheel scrolling was still settling; not the departure baseline."
+    },
+    "reviewedFrames": [
+      "profile-public-narrow.png: actual catalog429 with Retry items",
+      "profile-navigation/servers.png: earlier scroll position, no visible server rows",
+      "profile-navigation/click-3-hover.png: settled position and expected creator hover underline",
+      "profile-navigation/servers-return.png: Other Servers heading, no visible server rows",
+      "profile-navigation/public-avatar.png: actual saved 2D image"
+    ],
+    "packageChecks": "Adjacent checksums, Windows x64 GUI/console PE types, empty session template, preparation helper and notices, six pinned font hashes/provenance, no loose fonts; APK v2 with one signer, ZIP16KB, both arm64 ELF libraries LOAD0x4000, SDK28/target35 and sensorLandscape0x6. QR notice matches both packages and the embedded APK asset.",
+    "linuxAuthorizedDraftEvidence": {
+      "binarySha256": "f4d445df00f0f1438a33b2c1555f88475579444f50c94942df3fcd22f210076d",
+      "scope": "Physical local hat removal, real 2D/3D draft render, orbit/zoom/reset/discard; unchanged full Avatar service readback and exit0. No account writes.",
+      "pixelIdenticalResetAndDiscardCrop": [112,234,480,665],
+      "privateImagesPublished": false
+    },
+    "delivery": "rustudio/dist reconciled to these inspected CI bytes; all three adjacent hash checks pass.",
+    "limitations": "Not Windows authenticated draft rendering, all appearance variants, photo camera/emote/save/background operation, real account writes, physical-device verification or original-runtime/pixel parity."
+  },
   "profileQrBuildVerification": {
     "commit": "c3b2f7e307d4aeed66419377aaef769024c696ff",
     "run": "https://github.com/BunProject/rsblox/actions/runs/46877723726",
