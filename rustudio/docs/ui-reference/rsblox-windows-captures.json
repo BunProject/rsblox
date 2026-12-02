@@ -1,5 +1,49 @@
 {
   "application": "rsblox",
+  "profileEmotesBuildVerification": {
+    "commit": "422aa73d87a559f8608d0020dde2e2fdd450faa2",
+    "run": "https://github.com/BunProject/rsblox/actions/runs/46905628312",
+    "ciConclusion": "success",
+    "packageSha256": {
+      "rsblox.exe": "232bb2ad5b2df29ddd290f23351de1982951f6f948e1d5933180837e8f6341d8",
+      "rsblox-account.exe": "9ef5b36dcacdb9f3267b00052e50eb522a54e7854ac8d1eb3f19fec9c78e3e6a",
+      "rsblox-android-arm64.apk": "cbc961d19000aff8337cb7eb39d94dd4f21955ae46be3c0415b216098c2b71ad"
+    },
+    "captureManifestSha256": {
+      "fallback": "221faa57ed8f89ec59f365d8cf476bfcfe5c325e2f818c35d135a8b065bce7b8",
+      "portable-reference": "07108fe47e8431fec79e59702466792fd35105861ace7cab60797626fedb1795"
+    },
+    "fontManifestSha256": "f754ec66f0d322751a8b2a9a91085b0d3a4a30ae4bcf69eb32168a52ac9aeccb",
+    "navigationReportSha256": "a0b8132e2a6a7a4b8a3eb0ae36c0a531ff8939009d346dfcfce5b2ed02d6e631",
+    "startupPngsDecodedAndChecked": 22,
+    "navigationPngsDecodedAndChecked": 15,
+    "navigationStatus": "passed",
+    "navigationExitCode": 0,
+    "navigationFontMode": "fallback",
+    "physicalClicks": 5,
+    "navigationScope": "Guest user1 Profile, Rocket Arena Servers, User creator, public 2D Avatar and Back/Escape. Not authenticated Edit Emotes; no account writes or WebView operations.",
+    "serversReturnComparison": {
+      "baseline": "profile-navigation/click-3-hover.png",
+      "returned": "profile-navigation/servers-return.png",
+      "crop": [96,86,650,575],
+      "onlyDifference": "140 pixels of the By Roblox hover underline at [97,279,167,281]; every other crop pixel identical.",
+      "earlierServersPng": "Scroll still settling; differs from the departure crop by 52012 pixels and is not the comparison baseline."
+    },
+    "reviewedFrames": "Narrow Profile has actual catalog429/Retry items; Servers heading but no visible rows; actual public saved2D image. No authenticated Windows Emotes or draft rendering inference.",
+    "packageChecks": "Three adjacent checksums; both x64 PE GUI/console types; empty session template, helper and matching notices; six pinned font hashes/provenance and font-free packages. APK v2/one signer, ZIP16KB, both arm64 ELF LOAD0x4000, SDK28/target35/sensorLandscape0x6; embedded QR notice matches source.",
+    "apkDebugSignerCertificateSha256": "15e0f3c58399cb58e5e235fcae440f487a2c22202b1e096fb0f2e82cf09c3527",
+    "linuxAuthorizedEmoteEvidence": {
+      "binarySha256": "ce850c5a9a6ade6ce74fafe3a62a4e168ab66e6408b6042fc11dbedbf5bf5bbe",
+      "scope": "Physical own Profile Edit Emotes, real slots/owned inventory, local removal/Reload/assignment, Escape/reopen, isolated emote/body discard,700x600 scrolling/removal/discard/Back, close0. Full Avatar model/configuration readback unchanged. No actual writes.",
+      "pixelIdenticalDiscardCrop": [520,380,1410,650],
+      "pixelIdenticalReloadCrop": [520,470,1410,650],
+      "pixelIdenticalNarrowDiscardContentCrop": [96,86,650,270],
+      "narrowComparisonExcludes": "Hover-dependent scrollbar",
+      "privateImagesPublished": false
+    },
+    "delivery": "rustudio/dist reconciled to these independently inspected CI bytes; all three adjacent hashes pass. Earlier build entries are retained as historical evidence.",
+    "limitations": "No actual account saves, emote animation/pose preview, original wheel/sheet/policy parity, photo camera/emote/save/background operation, dual-account/physical-device or original-runtime/pixel parity evidence. Full four-page objective remains incomplete."
+  },
   "avatarDraftBuildVerification": {
     "commit": "f1d9987f21dd5f08b46620d5ad82bc24c3fe1f35",
     "run": "https://github.com/BunProject/rsblox/actions/runs/46888071625",

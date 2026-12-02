@@ -74,7 +74,7 @@ run46669057329 已保留正常退出0及 failure frame/tree，但在 Servers 前
 
 GET v4/avatar?selectionTypes=3 取得實際配置；使用者 Save 才 PATCH v4/avatar，只送 UpdateEmotes 與完整 emoteRequestModels。僅在 success:true、無 invalidEmotes 且重新讀回 slot／asset 配置相同時成功；拒絕／讀回不符保留草稿，驗證失敗停止後續儲存。相同 ID 新 session／舊成功失敗、空配置、metadata 更名及服飾草稿隔離有回歸。重讀原本使 Slot8 由491px移至519px並刪掉已載入卡片，已以先失敗後通過的測試改為保留內容、固定 loading 幾何及停用寫入。
 
-實際 Linux binary `ce850c5a9a6ade6ce74fafe3a62a4e168ab66e6408b6042fc11dbedbf5bf5bbe` 以實體滑鼠從本人 Profile 選單進入、移除／重讀／返回／重開保留，選擇擁有表情配置空格，另建立本機 body 草稿；重開後兩項皆未儲存，Discard emotes 只清除表情草稿，body 草稿仍在，再單獨 Discard body。寬版還原 `(520,380,1410,650)`、重讀保留 `(520,470,1410,650)`；700×600 捲動／選格／移除／Discard 還原 `(96,86,650,270)`，均逐像素核對，窄版範圍排除 hover 會改變的 scrollbar。前後完整 Avatar model／configurations 相同，退出0；未按 Save emotes／Apply／Redraw／照片 Save，未操作 WebView。兩種字型各145通過／15有意略過，Linux／Windows／Android Clippy、Linux雙binary及19項parser通過。實際存檔、表情 pose／動畫、原版 wheel／sheet、其他帳號及裝置仍待驗證；照片／背景與完整四頁目標未完成，dist仍是已稽核的 f1d9987。
+實際 Linux binary `ce850c5a9a6ade6ce74fafe3a62a4e168ab66e6408b6042fc11dbedbf5bf5bbe` 以實體滑鼠從本人 Profile 選單進入、移除／重讀／返回／重開保留，選擇擁有表情配置空格，另建立本機 body 草稿；重開後兩項皆未儲存，Discard emotes 只清除表情草稿，body 草稿仍在，再單獨 Discard body。寬版還原 `(520,380,1410,650)`、重讀保留 `(520,470,1410,650)`；700×600 捲動／選格／移除／Discard 還原 `(96,86,650,270)`，均逐像素核對，窄版範圍排除 hover 會改變的 scrollbar。前後完整 Avatar model／configurations 相同，退出0；未按 Save emotes／Apply／Redraw／照片 Save，未操作 WebView。兩種字型各145通過／15有意略過，Linux／Windows／Android Clippy、Linux雙binary及19項parser通過。實際存檔、表情 pose／動畫、原版 wheel／sheet、其他帳號及裝置仍待驗證；照片／背景與完整四頁目標未完成，422aa73的Windows／Android run46905628312已成功並獨立核對交付；dist已同步這組bytes，詳見profileEmotesBuildVerification。
 
 ### 當前執行項目：社交列表與連續瀏覽
 
