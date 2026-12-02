@@ -72,6 +72,20 @@ impl Avatar {
         }).collect::<Vec<_>>() })
     }
 
+    pub fn render_body(&self, thumbnail_type: &str) -> Value {
+        json!({
+            "thumbnailConfig": {"thumbnailId": 3, "thumbnailType": thumbnail_type, "size": "420x420"},
+            "avatarDefinition": {
+                "assets": self.wearing_body()["assets"],
+                "bodyColors": self.body_color3s.iter().map(|(key, value)| (
+                    key.strip_suffix('3').unwrap_or(key).to_owned(), value.clone(),
+                )).collect::<BTreeMap<_, _>>(),
+                "scales": self.scales,
+                "playerAvatarType": {"playerAvatarType": self.player_avatar_type},
+            },
+        })
+    }
+
     pub fn outfit_body(&self, name: &str) -> Value {
         json!({
             "name": name.trim(), "playerAvatarType": self.player_avatar_type,
@@ -322,6 +336,25 @@ pub(crate) fn thumbnail_images(keys: &[ImageKey], catalog_size: u16) -> Result<V
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
+
+    #[test]
+    fn draft_render_requests_keep_the_actual_body_assets_and_accessory_metadata_without_applying_them() {
+        let (mut avatar, _) = fixture();
+        avatar.scales.insert("height".into(), 0.95);
+        for kind in ["3d", "2d"] {
+            let request = avatar.render_body(kind);
+            assert_eq!(request["thumbnailConfig"], json!({"thumbnailId":3, "thumbnailType":kind, "size":"420x420"}));
+            assert_eq!(request["avatarDefinition"]["playerAvatarType"], json!({"playerAvatarType":"R15"}));
+            assert_eq!(request["avatarDefinition"]["bodyColors"]["headColor"], "A3A2A5");
+            assert_eq!(request["avatarDefinition"]["bodyColors"].as_object().unwrap().len(), 6);
+            assert!(request["avatarDefinition"]["bodyColors"].get("headColor3").is_none());
+            assert_eq!(request["avatarDefinition"]["scales"]["height"], 0.95);
+            assert_eq!(request["avatarDefinition"]["assets"], avatar.wearing_body()["assets"]);
+            assert_eq!(request["avatarDefinition"]["assets"][0]["meta"], json!({"order":2,"puffiness":0.3}));
+            assert!(request["avatarDefinition"]["assets"][0].get("name").is_none());
+            assert!(request["avatarDefinition"].get("userId").is_none());
+        }
+    }
 
     pub fn fixture() -> (Avatar, Rules) {
         let avatar = serde_json::from_value(json!({

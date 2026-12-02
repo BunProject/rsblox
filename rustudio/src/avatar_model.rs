@@ -47,21 +47,34 @@ fn address(base: &str, resource: &str) -> Result<url::Url> {
     resolved.map_err(|_| "Roblox returned an invalid 3D asset reference.".into())
 }
 
-pub(crate) fn load(session: &RobloxSession, user: u64) -> Result<Scene> {
-    let mut address_3d = None;
+pub(crate) struct Preview {
+    pub scene: Scene,
+    pub image: Option<egui::ColorImage>,
+}
+
+fn thumbnail(session: &RobloxSession, user: u64, avatar: Option<&crate::avatar_api::Avatar>, kind: &str) -> Result<String> {
     for attempt in 0..6 {
-        let thumbnail: Thumbnail = session.get(&format!("https://thumbnails.roblox.com/v1/users/avatar-3d?userId={user}"))?;
-        crate::diagnostics::event("avatar3d", &format!("thumbnail attempt={} state={:?}", attempt + 1, thumbnail.state));
+        let thumbnail: Thumbnail = match avatar {
+            Some(avatar) => crate::diagnostics::decode(
+                session.post("https://avatar.roblox.com/v1/avatar/render", &avatar.render_body(kind))?,
+                "https://avatar.roblox.com/v1/avatar/render",
+            )?,
+            None => session.get(&format!("https://thumbnails.roblox.com/v1/users/avatar-3d?userId={user}"))?,
+        };
+        crate::diagnostics::event("avatar3d", &format!("thumbnail type={kind} draft={} attempt={} state={:?}", avatar.is_some(), attempt + 1, thumbnail.state));
         if thumbnail.state == State::Completed {
-            address_3d = Some(thumbnail.image_url.ok_or("Roblox returned a completed 3D avatar without an asset URL.")?);
-            break;
+            return thumbnail.image_url.ok_or_else(|| "Roblox returned a completed avatar without an asset URL.".into());
         }
         if thumbnail.state != State::Pending && thumbnail.state != State::InReview {
-            return Err("Roblox could not generate this 3D avatar. Use Refresh to try again.".into());
+            return Err("Roblox could not generate this avatar. Use Refresh to try again.".into());
         }
         if attempt < 5 { std::thread::sleep(std::time::Duration::from_secs(2)); }
     }
-    let address_3d = address_3d.ok_or("3D avatar is still being generated. Use Refresh to try again.")?;
+    Err("Avatar is still being generated. Use Refresh to try again.".into())
+}
+
+pub(crate) fn load(session: &RobloxSession, user: u64, avatar: Option<&crate::avatar_api::Avatar>) -> Result<Preview> {
+    let address_3d = thumbnail(session, user, avatar, "3d")?;
     let descriptor: Export = crate::diagnostics::json(&assets::bytes(&address_3d, 2 * 1024 * 1024)?, &address_3d)?;
     if descriptor.textures.len() > 64 { return Err("This avatar has too many texture files.".into()); }
     let obj = assets::bytes(address(&address_3d, &descriptor.obj)?.as_str(), 32 * 1024 * 1024)?;
@@ -78,7 +91,8 @@ pub(crate) fn load(session: &RobloxSession, user: u64) -> Result<Scene> {
     }
     let scene = parse(&obj, &mtl, textures)?;
     crate::diagnostics::event("avatar3d", &format!("loaded meshes={} materials={} texture_pixels={pixels}", scene.meshes.len(), scene.materials.len()));
-    Ok(scene)
+    let image = avatar.map(|avatar| thumbnail(session, user, Some(avatar), "2d").and_then(|url| assets::image(&url))).transpose()?;
+    Ok(Preview { scene, image })
 }
 
 fn texture_name(reference: &str) -> &str {

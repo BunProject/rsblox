@@ -62,6 +62,12 @@ run46669057329 已保留正常退出0及 failure frame/tree，但在 Servers 前
 
 有序集合版本 d45dd2d 的 run46868081314 已完成兩個建置；下載並核對 navigation.json 為 passed／退出0／fallback，仍僅代表原 Windows user1 訪客導覽，不是新登入集合或 QR 操作驗證。QR版本 c3b2f7e 的 run46877723726 隨後亦兩工作成功，實際 guest navigation.json 為 passed／退出0／fallback；22張啟動與15張導覽圖的解碼／尺寸／雜湊、五次實體點按及 Servers 返回區逐像素相同皆核對。雙 Windows x64 EXE／空 session範本／告示／六字型雜湊／無散裝字型，以及 APK v2／16KB／arm64／SDK28／target35／橫向已獨立檢查；兩包及 APK內皆含 QR MIT告示。檢視的窄 Profile 為真實 catalog429，Servers圖只有標題，不冒充伺服器列。dist已同步這組 c3b2f7e 套件，記錄於 profileQrBuildVerification；仍不是 native QR或真實鏈結操作的端到端證據。
 
+### Profile 照片前置：真實未儲存 Avatar 預覽
+
+原版 #46480／#46481／#46573 的照片儲存使用 Closeup／FullBody、emote、FOV／Y rotation／distance，且只在 NoPromptApplyProfileConfiguration 成功後刷新，不能以裁切已儲存模型替代。已先打通目前本機 Avatar 草稿的真實 render：固定 POST avatar/v1/avatar/render，以實際 asset／meta、RGB、scale、rig 分別請求3d／2d，沿用既有 bounded CDN／OBJ／MTL pipeline；另提供固定唯讀 avatar-preview CLI，不開放任意 POST。350ms debounce、不重送未變更草稿、相機保留、過期成功／錯誤、同 ID 新 session、他人隔離及 Discard 皆有直接回歸；載入 spinner 原本讓下方控制項由410px跳到224px，已以失敗前／通過後測試修正，2D 維持正方形。
+
+實際 Linux 二進位 `f4d445df00f0f1438a33b2c1555f88475579444f50c94942df3fcd22f210076d` 從 Profile 點 Avatar，僅本機移除帽子後已呈現真實2D／3D草稿；實體旋轉／縮放改變模型，Reset 逐像素還原草稿區 `(112,234,480,665)`，Discard 逐像素還原原本2D／3D、帽子與未儲存狀態。前後完整 Avatar服務讀回相同，退出0。中間一輪真實429保留為錯誤證據，不當作成功；服務恢復後再實際重試通過。未按 Apply／Redraw／照片Save，也未操作WebView。兩種字型各141項、三平台 Clippy／Linux雙binary／19項parser通過。照片相機／表情／真正存圖、背景、各body／refinement變體、Windows登入預覽、裝置與完整原版行為仍未完成；dist暫留上一組已稽核的c3b2f7e，不把本機證據當作新套件交付。
+
 ### 當前執行項目：社交列表與連續瀏覽
 
 - [x] 服務允許操作的 Connections／Followers／Following 數量可開啟對應列表；未知／禁止狀態保留真實數量或 `—`，但不提供點按。

@@ -249,6 +249,7 @@ impl AvatarEditor {
                 }
             }
         }
+        self.viewer.sync_draft(self.draft.as_ref().filter(|_| self.session.is_some() && self.dirty()));
     }
 
     fn load_inventory(&mut self, ctx: &egui::Context, more: bool) {
@@ -348,8 +349,8 @@ impl AvatarEditor {
                 true => 220.0,
                 false => (width - 32.0).clamp(260.0, 400.0),
             };
-            if self.viewer.three_dimensional { self.viewer.show(ui, Vec2::new(width - 32.0, size + 55.0)); }
-            if !self.viewer.three_dimensional {
+            if self.viewer.three_dimensional || self.viewer.previewing() { self.viewer.show(ui, Vec2::new(width - 32.0, size + 55.0)); }
+            if !self.viewer.three_dimensional && !self.viewer.previewing() {
                 let (rect, _) = ui.allocate_exact_size(Vec2::new(width - 32.0, size + 55.0), Sense::hover());
                 ui.painter().add(egui::Shape::ellipse_filled(egui::pos2(rect.center().x, rect.bottom() - 28.0), Vec2::new(size * 0.32, 15.0), style::colors(ui.ctx()).background));
                 let texture = self.user_id.and_then(|user| self.textures.get(&ImageKey::Avatar(user)));

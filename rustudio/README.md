@@ -33,12 +33,13 @@ For explicit account-backed development, create `.env` from [`.env.example`](.en
 ```sh
 cargo run --locked --bin rsblox-account -- check
 cargo run --locked --bin rsblox-account -- get https://avatar.roblox.com/v2/avatar/avatar
+cargo run --locked --bin rsblox-account -- avatar-preview
 cargo run --locked --bin rsblox-account -- profile
 cargo run --locked --bin rsblox-account -- profile-details
 cargo run --locked -- --session-env .env
 ```
 
-The account tool validates the identity first, then prints account/readback JSON without printing the session value. `profile` and `profile-details` query the original essential/supplementary ProfilePlatform partitions; they default to the signed-in user and accept an explicit numeric user ID. Use `--env-file FILE` **before** the tool command for a different file. Only GET and these read-only Profile POST queries are exposed: no account mutations, keyring storage or automatic edits are performed by this tool.
+The account tool validates the identity first, then prints account/readback JSON without printing the session value. `profile` and `profile-details` query the original essential/supplementary ProfilePlatform partitions; they default to the signed-in user and accept an explicit numeric user ID. Use `--env-file FILE` **before** the tool command for a different file. `avatar-preview` reads the current saved Avatar definition and submits fixed 2D/3D rendering queries, printing their generation state and image URLs without applying anything. Only GET, these read-only Profile POST queries and that fixed render query are exposed: no account mutations, keyring storage or automatic edits are performed by this tool.
 
 The desktop `--session-env FILE` option imports the same validated session in a background worker for normal in-app operations, without restoring another saved account or automatically remembering this one. It does not auto-load `.env`, bypass confirmation/verification, rewrite renewed cookies into the file, or automatically submit changes. Offline mode and `--avatar-user` remain unsigned/read-only and do not read the file. Authenticated success still requires a valid user-provided session; an empty template is rejected before HTTP.
 
@@ -88,11 +89,11 @@ See [build instructions](docs/BUILDING.md) for toolchain versions, local builds,
 - PNG screenshot capture for checking the actual native window.
 - Roblox browser-code sign-in using rustudio's QuickLogin, account identity, system-keyring persistence, and local logout.
 - Avatar wardrobe/inventory, equipped items, R6/R15, body scale/skin tone, accessory adjustments, layered-clothing metadata, and saved-character management.
-- Native textured/depth-tested 3D saved-avatar rendering with drag-to-orbit, scroll/pinch zoom, Reset view and optional 2D thumbnails.
+- Native textured/depth-tested 3D saved-avatar and unsaved-draft rendering with drag-to-orbit, scroll/pinch zoom, Reset view and real service-rendered 2D previews.
 
 Home no longer has a fixed game list or fabricated Continue history. Signed-in Home requests Roblox's Omni discovery feed, preserving returned collection titles, experience order and page tokens. Continue appears only when Roblox returns it. Signed-out Home browses public Charts collections, without pretending they are personal history/recommendations. Charts uses the actual Charts service, not a local player-count sort. See All stays within its selected collection. Online search uses Roblox's blended search service and renders its Game groups in server order; typing retrieves real legacy suggestions without replacing the last confirmed results. Offline search filters the loaded feed. User/Text groups, SDUI autocomplete/results, history and search pagination are not implemented. API failures remain visible instead of falling back to a curated selection.
 
-**Not connected yet:** party/chat, notifications, account balances, and game launching. Play and Join stay disabled. The 3D viewer renders Roblox's saved-state OBJ/MTL export, not an animated local rig or unsaved clothing/body drafts. Emote-wheel assignment remains unimplemented. Original-client pixel parity remains unverified.
+**Not connected yet:** party/chat, notifications, account balances, and game launching. Play and Join stay disabled. The viewer renders Roblox's saved-state or draft-render OBJ/MTL export, not an animated local rig. Profile photo camera/emote/save and background editing remain incomplete. Emote-wheel assignment remains unimplemented. Original-client pixel parity remains unverified.
 
 See the [Windows UI parity audit](docs/UI-PARITY.md) for the all-page/state inventory, concrete implementation differences and evidence still required before claiming original-client parity.
 The active implementation order and checklists are maintained in [PLAN.md](docs/PLAN.md): Profile, experience details, Connections, then Avatar; miscellaneous UI follows these core destinations.
@@ -104,7 +105,7 @@ The upstream `upstream/` source remains unchanged. rsblox now links `rustudio-ac
 1. Click **Log In → Sign in with your browser**. Copy the displayed code and open the official Roblox confirmation page. Approve the login using your own Roblox account; rsblox does not ask for your password.
 2. **Remember me** saves the session in the operating system's credential service, under the separate `rsblox` service. If a Linux Secret Service/keyring is unavailable, login still works for the current session; open the account dialog to see storage errors.
 3. Open **Avatar**. Browse **Currently Wearing**, **Clothing**, **Accessories**, **Head & Body**, or **Animations**. Inventory pages have search and **Load more items**.
-4. Select items or change skin/scale settings, then click **Apply changes**. **Discard changes** restores the loaded avatar. The preview shows the saved avatar until Roblox generates an updated 3D export / 2D thumbnail.
+4. Select items or change skin/scale settings, then click **Apply changes**. **Discard changes** restores the loaded avatar. Local draft changes generate real 2D/3D previews after a short debounce, without applying them. Loading/errors do not substitute the saved model for a draft; Discard returns to the saved image/model. Previewing does not change the account.
 5. Right-click an equipped item → **Adjust item** for supported accessory position/rotation/scale, layered-clothing order/puffiness, or dynamic-head face animation. These are also draft changes.
 6. **Characters** supports wear/create/rename/replace/delete. Replacement and deletion require confirmation. Saving a character does not silently discard your current draft.
 7. **3D** is the default preview: drag to rotate, scroll/pinch to zoom, double-click or use **Reset view**. Roblox currently requires login for 3D exports; explicit public previews can use **2D** without logging in. **Refresh** retries model/image generation.

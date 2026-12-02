@@ -118,3 +118,37 @@ fn profile_switch_avatar_opens_characters_without_discarding_the_own_draft() {
     assert_eq!(editor.draft.as_ref(), Some(&draft));
     assert!(editor.dirty() && editor.rules.is_some());
 }
+
+#[test]
+fn own_local_changes_preview_the_draft_but_foreign_avatars_and_discard_never_reuse_it() {
+    let ctx = egui::Context::default();
+    let session = crate::profile::tests::test_session();
+    let (avatar, rules) = crate::avatar_api::tests::fixture();
+    let mut editor = AvatarEditor::new(true);
+    editor.user_id = Some(session.profile.id);
+    editor.session = Some(session.clone());
+    editor.avatar = Some(avatar.clone());
+    editor.draft = Some(avatar.clone());
+    editor.rules = Some(rules.clone());
+    editor.poll(&ctx, Some(session.clone()));
+    assert!(!editor.viewer.previewing());
+    editor.draft.as_mut().unwrap().assets.clear();
+    editor.poll(&ctx, Some(session.clone()));
+    assert!(editor.viewer.previewing());
+    assert_eq!(editor.avatar.as_ref(), Some(&avatar));
+    assert!(editor.dirty() && !editor.saving);
+    let mut foreign = AvatarEditor::new(true);
+    foreign.user_id = Some(8);
+    foreign.avatar = Some(avatar.clone());
+    foreign.draft = editor.draft.clone();
+    foreign.rules = Some(rules);
+    foreign.poll(&ctx, Some(session.clone()));
+    assert!(!foreign.viewer.previewing());
+    assert!(editor.viewer.previewing());
+    editor.draft = editor.avatar.clone();
+    editor.poll(&ctx, Some(session));
+    assert!(!editor.viewer.previewing() && !editor.dirty() && !editor.saving);
+    editor.sync_session(&ctx, None);
+    editor.poll(&ctx, None);
+    assert!(editor.draft.is_none() && !editor.viewer.previewing());
+}
