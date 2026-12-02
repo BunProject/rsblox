@@ -71,6 +71,10 @@ enum Page {
     Report,
     #[cfg(not(target_os = "android"))]
     Username,
+    #[cfg(not(target_os = "android"))]
+    Inventory,
+    #[cfg(not(target_os = "android"))]
+    Favorites,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -313,7 +317,7 @@ impl ClientApp {
             && self.account.session.as_ref().is_some_and(|session| std::sync::Arc::ptr_eq(session, &browser.session)) {
             self.profile.resume_username(ctx, browser.session_cookie());
         }
-        if matches!(self.page, Page::Report | Page::Username) { self.page = Page::Profile; }
+        if matches!(self.page, Page::Report | Page::Username | Page::Inventory | Page::Favorites) { self.page = Page::Profile; }
     }
 
     fn back_profile(&mut self) {
@@ -362,7 +366,7 @@ impl ClientApp {
         match page {
             Page::Profile | Page::Avatar | Page::PublicAvatar => {},
             #[cfg(not(target_os = "android"))]
-            Page::Report | Page::Username => {},
+            Page::Report | Page::Username | Page::Inventory | Page::Favorites => {},
             _ => self.profile_excursions.clear(),
         }
         self.page = page;
@@ -416,7 +420,7 @@ impl ClientApp {
             if self.dialog.is_none() && !self.account.open && !closed_profile_dialog {
                 match self.page {
                     #[cfg(not(target_os = "android"))]
-                    Page::Report | Page::Username => self.close_report(&ctx),
+                    Page::Report | Page::Username | Page::Inventory | Page::Favorites => self.close_report(&ctx),
                     Page::Experience => self.page = self.detail_return,
                     Page::Profile => self.back_profile(),
                     Page::PublicAvatar => self.page = Page::Profile,
@@ -460,7 +464,7 @@ impl ClientApp {
             .frame(egui::Frame::new().fill(style::colors(ui.ctx()).background).inner_margin(match self.page { Page::More | Page::About | Page::SafetySupport | Page::AppInformation | Page::Settings | Page::DevicePreferences => egui::Margin::ZERO, _ => egui::Margin::symmetric(32, 22) }))
             .show(ui, |ui| {
                 #[cfg(not(target_os = "android"))]
-                if matches!(self.page, Page::Report | Page::Username) {
+                if matches!(self.page, Page::Report | Page::Username | Page::Inventory | Page::Favorites) {
                     if self.web_report.as_mut().unwrap().show(ui) { self.close_report(ui.ctx()); }
                     return;
                 }
@@ -475,7 +479,7 @@ impl ClientApp {
         self.show_dialog(&ctx);
         self.account.show(&ctx, self.options.offline);
         #[cfg(not(target_os = "android"))]
-        if self.web_report.as_ref().is_some_and(|report| !matches!(self.page, Page::Report | Page::Username) || report.closed()
+        if self.web_report.as_ref().is_some_and(|report| !matches!(self.page, Page::Report | Page::Username | Page::Inventory | Page::Favorites) || report.closed()
             || !self.account.session.as_ref().is_some_and(|session| std::sync::Arc::ptr_eq(session, &report.session))) {
             self.close_report(&ctx);
         }
@@ -675,6 +679,16 @@ impl ClientApp {
                     self.go(Page::Username);
                     self.web_report = Some(web_report::ProfileBrowser::new(web_report::Purpose::Username, self.account.session.as_ref().unwrap().clone()));
                 }
+                #[cfg(not(target_os = "android"))]
+                Some(profile::Action::Inventory(user)) => {
+                    self.go(Page::Inventory);
+                    self.web_report = Some(web_report::ProfileBrowser::new(web_report::Purpose::Inventory(user), self.account.session.as_ref().unwrap().clone()));
+                }
+                #[cfg(not(target_os = "android"))]
+                Some(profile::Action::Favorites(user)) => {
+                    self.go(Page::Favorites);
+                    self.web_report = Some(web_report::ProfileBrowser::new(web_report::Purpose::Favorites(user), self.account.session.as_ref().unwrap().clone()));
+                }
                 Some(profile::Action::SwitchAvatar) => {
                     self.avatar.open_characters();
                     self.go(Page::Avatar);
@@ -719,6 +733,10 @@ impl ClientApp {
                 Page::Report => "Report",
                 #[cfg(not(target_os = "android"))]
                 Page::Username => "Username",
+                #[cfg(not(target_os = "android"))]
+                Page::Inventory => "Inventory",
+                #[cfg(not(target_os = "android"))]
+                Page::Favorites => "Favorites",
                 Page::Avatar | Page::PublicAvatar => "Avatar", Page::Connections => "Connections", Page::Profile => "Profile", Page::Experience => "Experience", Page::More => "More", Page::About => "About", Page::SafetySupport => "Help & Safety", Page::AppInformation => "App Information", Page::Settings => "Settings", Page::DevicePreferences => "Device Preferences",
             },
         };
@@ -1003,7 +1021,7 @@ impl eframe::App for ClientApp {
         self.render(ui);
         #[cfg(not(target_os = "android"))]
         if let Some(report) = &mut self.web_report {
-            let visible = matches!(self.page, Page::Report | Page::Username) && !self.account.open && !self.search_suggestions.is_open() && self.dialog.is_none() && !egui::Popup::is_any_open(ui.ctx());
+            let visible = matches!(self.page, Page::Report | Page::Username | Page::Inventory | Page::Favorites) && !self.account.open && !self.search_suggestions.is_open() && self.dialog.is_none() && !egui::Popup::is_any_open(ui.ctx());
             report.update(frame, ui.ctx(), visible);
         }
         #[cfg(not(target_os = "android"))]
@@ -1183,6 +1201,14 @@ mod tests {
         app.open_profile(&ctx, 9);
         app.public_avatar.preview_user(&ctx, 9);
         assert_eq!(app.profile_excursions.len(), 3);
+        #[cfg(not(target_os = "android"))]
+        for destination in [Page::Inventory, Page::Favorites] {
+            app.go(destination);
+            assert_eq!(app.profile_excursions.len(), 3);
+            app.close_report(&ctx);
+            assert!(app.page == Page::Profile);
+            assert_eq!(app.profile.user_id(), Some(9));
+        }
         back(&mut app);
         assert!(app.page == Page::PublicAvatar);
         assert_eq!(app.public_avatar.user_id, Some(8));

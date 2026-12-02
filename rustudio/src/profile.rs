@@ -64,6 +64,7 @@ enum ProfileAction {
     AddFriend, AcceptFriendRequest, IgnoreFriendRequest, Unfriend, Block, Unblock,
     PendingFriendRequest, CannotAddFriend, EditAvatar, EditProfile, EditAlias, Report, Chat,
     Follow, Unfollow, EditAppearance, EditEmotes, SwitchAvatar, EditBackground,
+    ViewInventory, ViewFavorites,
     #[serde(other)] Other,
 }
 
@@ -86,6 +87,8 @@ impl ProfileAction {
             Self::Report => "Report",
             Self::EditAlias => "Customize name",
             Self::Chat => "Chat",
+            Self::ViewInventory => "Inventory",
+            Self::ViewFavorites => "Favorites",
             Self::Follow | Self::Unfollow | Self::Other => return None,
         })
     }
@@ -93,7 +96,7 @@ impl ProfileAction {
     fn enabled(self, can_edit: bool, can_alias: bool) -> bool {
         let supported = matches!(self, Self::AddFriend | Self::AcceptFriendRequest | Self::IgnoreFriendRequest
             | Self::Unfriend | Self::Block | Self::Unblock | Self::EditAvatar | Self::EditProfile | Self::EditAlias | Self::SwitchAvatar)
-            || (self == Self::Report && cfg!(not(target_os = "android")));
+            || (matches!(self, Self::Report | Self::ViewInventory | Self::ViewFavorites) && cfg!(not(target_os = "android")));
         supported && (!matches!(self, Self::EditAvatar | Self::EditProfile | Self::SwitchAvatar) || can_edit)
             && (self != Self::EditAlias || can_alias)
     }
@@ -401,6 +404,8 @@ pub(crate) enum Action {
     SwitchAvatar,
     #[cfg(not(target_os = "android"))] Report(u64),
     #[cfg(not(target_os = "android"))] Username,
+    #[cfg(not(target_os = "android"))] Inventory(u64),
+    #[cfg(not(target_os = "android"))] Favorites(u64),
 }
 
 enum Event {
@@ -805,7 +810,12 @@ impl Profile {
     fn select_action(&mut self, ctx: &egui::Context, action: ProfileAction) -> Option<Action> {
         if self.session.is_none() { return Some(Action::Login); }
         #[cfg(not(target_os = "android"))]
-        if action == ProfileAction::Report { return Some(Action::Report(self.user.unwrap())); }
+        match action {
+            ProfileAction::Report => return Some(Action::Report(self.user.unwrap())),
+            ProfileAction::ViewInventory => return Some(Action::Inventory(self.user.unwrap())),
+            ProfileAction::ViewFavorites => return Some(Action::Favorites(self.user.unwrap())),
+            _ => {},
+        }
         if action == ProfileAction::EditAvatar { return Some(Action::Avatar(self.user.unwrap())); }
         if action == ProfileAction::SwitchAvatar { return Some(Action::SwitchAvatar); }
         if action == ProfileAction::EditProfile {
@@ -2080,6 +2090,43 @@ mod tests {
         }];
         profile_frame(profile, ctx, width, events(true));
         profile_frame(profile, ctx, width, events(false)).0
+    }
+
+    #[test]
+    fn inventory_and_favorites_contextual_actions_use_original_profile_destinations() {
+        for (name, label) in [("ViewInventory", "Inventory"), ("ViewFavorites", "Favorites")] {
+            let action: ProfileAction = serde_json::from_value(serde_json::json!(name)).unwrap();
+            assert_eq!(action.label(), Some(label));
+            assert_eq!(action.enabled(false, false), cfg!(not(target_os = "android")));
+        }
+        #[cfg(not(target_os = "android"))]
+        {
+            let ctx = egui::Context::default();
+            crate::style::install(&ctx);
+            let mut profile = Profile::new(true);
+            profile.open(&ctx, 156);
+            profile.offline = false;
+            profile.component_ordering = vec![Component::Actions];
+            profile.sections.actions = Some(serde_json::from_value(serde_json::json!({
+                "buttons": [], "contextual": ["ViewInventory", "ViewFavorites"]
+            })).unwrap());
+            let scroll = profile.scroll_id();
+            let generation = profile.account_generation;
+            for label in ["Inventory", "Favorites"] {
+                click_profile(&mut profile, &ctx, 700.0, "More actions");
+                assert!(matches!(click_profile(&mut profile, &ctx, 700.0, label), Some(Action::Login)));
+            }
+            profile.session = Some(test_session());
+            for label in ["Inventory", "Favorites"] {
+                click_profile(&mut profile, &ctx, 700.0, "More actions");
+                let action = click_profile(&mut profile, &ctx, 700.0, label);
+                assert!(matches!((label, action), ("Inventory", Some(Action::Inventory(156))) | ("Favorites", Some(Action::Favorites(156)))));
+            }
+            assert_eq!(profile.user_id(), Some(156));
+            assert_eq!(profile.scroll_id(), scroll);
+            assert_eq!(profile.account_generation, generation);
+            assert!(profile.writing.is_none());
+        }
     }
 
     #[test]

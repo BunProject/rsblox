@@ -2,7 +2,7 @@ use std::sync::{Arc, atomic::{AtomicBool, Ordering}};
 use crate::account::{Result, RobloxSession};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Purpose { Report(u64), Username }
+pub(crate) enum Purpose { Report(u64), Username, Inventory(u64), Favorites(u64) }
 
 pub(crate) struct ProfileBrowser {
     pub session: Arc<RobloxSession>,
@@ -37,6 +37,8 @@ impl ProfileBrowser {
         let (title, address) = match purpose {
             Purpose::Report(user) => ("Report", format!("https://www.roblox.com/abusereport/userprofile?id={user}")),
             Purpose::Username => ("Username", "https://www.roblox.com/my/account#!/info?changeusername".to_owned()),
+            Purpose::Inventory(user) => ("Inventory", format!("https://www.roblox.com/users/{user}/inventory")),
+            Purpose::Favorites(user) => ("Favorites", format!("https://www.roblox.com/users/{user}/favorites#!/places")),
         };
         Self { session, purpose, address, title, view: None, bounds: None, presentation: None,
             loading: Arc::new(AtomicBool::new(true)), close: Arc::new(AtomicBool::new(false)), error: None, failure_tx, failure_rx }
