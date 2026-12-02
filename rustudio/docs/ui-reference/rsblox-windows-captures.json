@@ -1,5 +1,32 @@
 {
   "application": "rsblox",
+  "profileQrBuildVerification": {
+    "commit": "c3b2f7e307d4aeed66419377aaef769024c696ff",
+    "run": "https://github.com/BunProject/rsblox/actions/runs/46877723726",
+    "ciConclusion": "success",
+    "packageSha256": {
+      "rsblox.exe": "87cb4ef0a8c1de6130333db3651e1f76578f9daf902805873e71e1ec751be2cf",
+      "rsblox-account.exe": "1c60ed7bc9481a17bfd846e5aaddedb51bbcd6f3a3a554db99265955283d6872",
+      "rsblox-android-arm64.apk": "000cc386933ff2702a235eb698574a4f5bbadbffb32cc8e1fc8ee53f7a05607d"
+    },
+    "captureManifestSha256": {
+      "fallback": "269d127011134f5177fa1bd87bc5057cd50c5e3bbd52a1797a8c0df81a044740",
+      "portable-reference": "1902acb4ca66182d7834fb851c4afe3baa6e30aa7be749b6129404561ce932e0"
+    },
+    "fontManifestSha256": "f754ec66f0d322751a8b2a9a91085b0d3a4a30ae4bcf69eb32168a52ac9aeccb",
+    "navigationReportSha256": "69e6d2f405184e91ca05d2b8e5ea8ab5434b4fa45730e2360011d8518de09609",
+    "checks": [
+      "22 startup PNGs and15 physical-navigation frames fully decoded; requested/declared dimensions, hashes and zero exits checked.",
+      "Navigation report actually passed with five physical clicks; Servers return content crop is pixel-identical.",
+      "Six optional font bytes/hashes and pinned package provenance match; no loose TTF/OTF in packages or APK.",
+      "Both Windows binary checksums, x64 GUI/console PE types, empty session template, notices and preparation tool independently inspected.",
+      "QR MIT notice matches source after Windows newline normalization; Android package and embedded APK asset match source bytes.",
+      "APK v2 signature, one signer, ZIP16KB alignment, arm64 ELF16KB LOAD segments, SDK28/target35 and sensorLandscape verified.",
+      "Local dist binaries, adjacent hashes, empty template, preparation tool and notices reconciled to these inspected packages."
+    ],
+    "reviewedWindowsFrames": ["profile-public-narrow.png", "profile-navigation/servers.png", "profile-navigation/public-avatar.png"],
+    "scope": "Build/startup/package and limited real Windows user1 guest Profile/game Servers/User creator/public2D Avatar navigation. Source suites each pass137 tests with15 deliberately ignored;19 parser tests and three-platform lint pass. The reviewed narrow Profile shows an honest catalog429; Other Servers heading is visible, not server rows. Both Profile visits are user1. These artifacts do not verify native QR-page rendering, actual QR link creation/target, authenticated collections or writes, foreign-account isolation, Android device behavior or complete original parity. Independent ZXing fixture bitmap decoding is separately documented. No additional WebView operational/native/device tests were run. Full Profile and the four-destination objective remain incomplete."
+  },
   "profileRefreshBuildVerification": {
     "commit": "aee4d629b7e1f406b01ea745feeb51b4e8d9c319",
     "run": "https://github.com/BunProject/rsblox/actions/runs/46426917543",

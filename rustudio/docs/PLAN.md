@@ -60,7 +60,7 @@ run46669057329 已保留正常退出0及 failure frame/tree，但在 Servers 前
 
 本次授權唯讀資料確實同時提供 QrCode 與 EnableProfileQrCode=true，而 ProfileShareLinkEnabled／ProfileCopyLinkEnabled／FriendCodeQrCodeScannerEnabled 皆為 false；沒有因 ProfileShareEnabled=true 而開啟分享／複製／相機功能。未替帳號呼叫 get-or-create-link。137項／兩字型通過，三平台 Clippy及 Linux雙 binary 通過；回歸涵蓋本人／他人／登入、政策、Back／Escape／作品返回、同 ID 新 session／登出／過期圖片與錯誤。獨立 ZXing 解碼器成功讀回實際 Rust encoder 的200px測試圖，含白／黑／棋盤中央頭像遮罩；這不是實際分享連結的目標、跨裝置掃描或 native QR 頁面端到端證據。真正帳號鏈結建立／解析、所有分享與掃描政策、原版旋轉圖塊／視覺／在地化仍未完成；未新增 WebView 操作測試。
 
-有序集合版本 d45dd2d 的 run46868081314 已完成兩個建置；下載並核對 navigation.json 為 passed／退出0／fallback，仍僅代表原 Windows user1 訪客導覽，不是新登入集合或 QR 操作驗證。QR 版本的 CI／封裝另待驗證，dist 仍是先前已核對的 aee4d62。
+有序集合版本 d45dd2d 的 run46868081314 已完成兩個建置；下載並核對 navigation.json 為 passed／退出0／fallback，仍僅代表原 Windows user1 訪客導覽，不是新登入集合或 QR 操作驗證。QR版本 c3b2f7e 的 run46877723726 隨後亦兩工作成功，實際 guest navigation.json 為 passed／退出0／fallback；22張啟動與15張導覽圖的解碼／尺寸／雜湊、五次實體點按及 Servers 返回區逐像素相同皆核對。雙 Windows x64 EXE／空 session範本／告示／六字型雜湊／無散裝字型，以及 APK v2／16KB／arm64／SDK28／target35／橫向已獨立檢查；兩包及 APK內皆含 QR MIT告示。檢視的窄 Profile 為真實 catalog429，Servers圖只有標題，不冒充伺服器列。dist已同步這組 c3b2f7e 套件，記錄於 profileQrBuildVerification；仍不是 native QR或真實鏈結操作的端到端證據。
 
 ### 當前執行項目：社交列表與連續瀏覽
 
