@@ -84,6 +84,7 @@ jobs:
           Copy-Item LICENSE, README.md, WEBVIEW-LICENSES.txt dist/
           Copy-Item upstream/LICENSE-MIT dist/RUSTUDIO-LICENSE-MIT
           Copy-Item upstream/assets/tabler/LICENSE dist/TABLER-LICENSE
+          Copy-Item android/app/src/main/assets/licenses/qrcodegen.txt dist/QRCODEGEN-LICENSE.txt
           $hash = (Get-FileHash dist/rsblox.exe -Algorithm SHA256).Hash.ToLowerInvariant()
           "$hash  rsblox.exe" | Set-Content -Encoding ascii dist/rsblox.exe.sha256
           $accountHash = (Get-FileHash dist/rsblox-account.exe -Algorithm SHA256).Hash.ToLowerInvariant()
@@ -138,6 +139,7 @@ jobs:
           cp LICENSE README.md dist/
           cp upstream/LICENSE-MIT dist/RUSTUDIO-LICENSE-MIT
           cp upstream/assets/tabler/LICENSE dist/TABLER-LICENSE
+          cp android/app/src/main/assets/licenses/qrcodegen.txt dist/QRCODEGEN-LICENSE.txt
       - uses: actions/upload-artifact@v4
         with:
           name: rsblox-android-arm64

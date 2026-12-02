@@ -46,6 +46,7 @@ struct Policy {
     more_page_content: Option<Menu>,
     about_page_type: Option<AboutPageType>,
     settings_page_type: Option<crate::settings::PageType>,
+    enable_profile_qr_code: Option<bool>,
     #[serde(default, deserialize_with = "deserialize_terms_url")]
     terms_of_use_link: Option<url::Url>,
     gift_card_source_ref_override: Option<String>,
@@ -131,6 +132,7 @@ impl More {
     #[cfg(test)]
     pub fn use_policy_json(&mut self, policy: &str) {
         self.policy = Some(serde_json::from_str(policy).unwrap());
+        self.requested = true;
     }
 
     pub fn terms_url(&self) -> &str {
@@ -154,6 +156,9 @@ impl More {
         if page_type == crate::settings::PageType::Unknown { return None; }
         Some(crate::settings::Menu { page_type, enable_notifications: policy.enable_notification_preferences_page.unwrap_or(false),
             rename_billing: policy.rename_payments_to_spending_tab.unwrap_or(false), ..Default::default() })
+    }
+    pub fn profile_qr_enabled(&self) -> bool {
+        self.policy.as_ref().and_then(|policy| policy.enable_profile_qr_code).unwrap_or(false)
     }
     pub fn poll(&mut self) {
         while let Ok((generation, result)) = self.rx.try_recv() {
@@ -300,6 +305,18 @@ mod tests {
     }
 
     #[test]
+    fn qr_policy_does_not_infer_link_sharing_or_enable_missing_flags() {
+        let mut more = More::new(false);
+        assert!(!more.profile_qr_enabled());
+        more.use_policy_json(r#"{"EnableProfileQrCode":true,"ProfileShareLinkEnabled":false,"ProfileCopyLinkEnabled":false}"#);
+        assert!(more.profile_qr_enabled());
+        more.use_policy_json(r#"{"EnableProfileQrCode":false,"ProfileShareLinkEnabled":true}"#);
+        assert!(!more.profile_qr_enabled());
+        more.use_policy_json(r#"{"ProfileShareEnabled":true}"#);
+        assert!(!more.profile_qr_enabled());
+    }
+
+    #[test]
     fn policy_results_from_previous_generation_are_discarded() {
         let mut more = More::new(true);
         more.generation = 1;
@@ -307,7 +324,7 @@ mod tests {
         more.tx.send((0, Err("outdated".into()))).unwrap();
         more.poll();
         assert!(more.error.is_none() && more.loading);
-        more.tx.send((1, Ok(Policy { more_page_content: None, about_page_type: None, settings_page_type: None, enable_notification_preferences_page: None, rename_payments_to_spending_tab: None, rename_friends: None, terms_of_use_link: None, gift_card_source_ref_override: None }))).unwrap();
+        more.tx.send((1, Ok(Policy { enable_profile_qr_code: None, more_page_content: None, about_page_type: None, settings_page_type: None, enable_notification_preferences_page: None, rename_payments_to_spending_tab: None, rename_friends: None, terms_of_use_link: None, gift_card_source_ref_override: None }))).unwrap();
         more.poll();
         assert!(more.policy.is_some() && !more.loading);
     }

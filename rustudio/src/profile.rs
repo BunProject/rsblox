@@ -67,6 +67,7 @@ enum ProfileAction {
     PendingFriendRequest, CannotAddFriend, EditAvatar, EditProfile, EditAlias, Report, Chat,
     Follow, Unfollow, EditAppearance, EditEmotes, SwitchAvatar, EditBackground,
     ViewInventory, ViewFavorites,
+    QrCode,
     #[serde(other)] Other,
 }
 
@@ -91,15 +92,16 @@ impl ProfileAction {
             Self::Chat => "Chat",
             Self::ViewInventory => "Inventory",
             Self::ViewFavorites => "Favorites",
+            Self::QrCode => "QR Code",
             Self::Follow | Self::Unfollow | Self::Other => return None,
         })
     }
 
     fn enabled(self, can_edit: bool, can_alias: bool) -> bool {
         let supported = matches!(self, Self::AddFriend | Self::AcceptFriendRequest | Self::IgnoreFriendRequest
-            | Self::Unfriend | Self::Block | Self::Unblock | Self::EditAvatar | Self::EditProfile | Self::EditAlias | Self::SwitchAvatar)
+            | Self::Unfriend | Self::Block | Self::Unblock | Self::EditAvatar | Self::EditProfile | Self::EditAlias | Self::SwitchAvatar | Self::QrCode)
             || (matches!(self, Self::Report | Self::ViewInventory | Self::ViewFavorites) && cfg!(not(target_os = "android")));
-        supported && (!matches!(self, Self::EditAvatar | Self::EditProfile | Self::SwitchAvatar) || can_edit)
+        supported && (!matches!(self, Self::EditAvatar | Self::EditProfile | Self::SwitchAvatar | Self::QrCode) || can_edit)
             && (self != Self::EditAlias || can_alias)
     }
 
@@ -410,6 +412,7 @@ enum Tab { About, AboutDetails, EditProfile, EditBio, EditDisplayName, Creations
 pub(crate) enum Action {
     Back, Avatar(u64), Experience(u64), Profile(u64), Login,
     SwitchAvatar,
+    QrCode,
     #[cfg(not(target_os = "android"))] Report(u64),
     #[cfg(not(target_os = "android"))] Username,
     #[cfg(not(target_os = "android"))] Inventory(u64),
@@ -587,6 +590,7 @@ impl Profile {
     }
 
     pub fn user_id(&self) -> Option<u64> { self.user }
+    pub fn portrait(&self) -> Option<&egui::TextureHandle> { self.portrait.as_ref() }
     pub fn take_alias_change(&mut self) -> bool { std::mem::take(&mut self.alias_changed) }
 
     pub fn invalidate_names(&mut self, user: u64) {
@@ -840,6 +844,7 @@ impl Profile {
         }
         if action == ProfileAction::EditAvatar { return Some(Action::Avatar(self.user.unwrap())); }
         if action == ProfileAction::SwitchAvatar { return Some(Action::SwitchAvatar); }
+        if action == ProfileAction::QrCode { return Some(Action::QrCode); }
         if action == ProfileAction::EditProfile {
             self.tab = Tab::EditProfile;
             self.load_bio(ctx);
@@ -2110,7 +2115,7 @@ impl Profile {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
     fn identity() -> Identity {
@@ -2245,6 +2250,35 @@ mod tests {
     }
 
     #[test]
+    fn service_qr_action_opens_only_the_viewers_code_without_losing_the_profile() {
+        let action: ProfileAction = serde_json::from_value(serde_json::json!("QrCode")).unwrap();
+        assert_eq!(action.label(), Some("QR Code"));
+        assert!(action.enabled(true, false));
+        assert!(!action.enabled(false, true));
+        let ctx = egui::Context::default();
+        crate::style::install(&ctx);
+        let mut profile = Profile::new(true);
+        profile.open(&ctx, 7);
+        profile.offline = false;
+        profile.component_ordering = vec![Component::Actions];
+        profile.sections.actions = Some(serde_json::from_value(serde_json::json!({
+            "buttons": [], "contextual": ["QrCode"]
+        })).unwrap());
+        let scroll = profile.scroll_id();
+        click_profile(&mut profile, &ctx, 700.0, "More actions");
+        assert!(matches!(click_profile(&mut profile, &ctx, 700.0, "QR Code"), Some(Action::Login)));
+        profile.session = Some(test_session());
+        click_profile(&mut profile, &ctx, 700.0, "More actions");
+        assert!(matches!(click_profile(&mut profile, &ctx, 700.0, "QR Code"), Some(Action::QrCode)));
+        assert_eq!(profile.scroll_id(), scroll);
+        assert!(profile.writing.is_none() && profile.tab == Tab::About);
+        profile.user = Some(156);
+        click_profile(&mut profile, &ctx, 700.0, "More actions");
+        assert!(click_profile(&mut profile, &ctx, 700.0, "QR Code").is_none());
+        assert!(profile.writing.is_none());
+    }
+
+    #[test]
     fn inventory_and_favorites_contextual_actions_use_original_profile_destinations() {
         for (name, label) in [("ViewInventory", "Inventory"), ("ViewFavorites", "Favorites")] {
             let action: ProfileAction = serde_json::from_value(serde_json::json!(name)).unwrap();
@@ -2321,7 +2355,7 @@ mod tests {
         assert!(matches!(click_profile(&mut profile, &ctx, 700.0, "Connect"), Some(Action::Login)));
     }
 
-    fn test_session() -> Arc<RobloxSession> {
+    pub(crate) fn test_session() -> Arc<RobloxSession> {
         use std::io::{BufRead, BufReader, Write};
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let address = format!("http://{}/account", listener.local_addr().unwrap());

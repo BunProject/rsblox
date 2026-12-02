@@ -20,6 +20,7 @@ mod menu_list;
 mod settings;
 mod search;
 mod profile;
+mod profile_qr;
 #[cfg(not(target_os = "android"))]
 mod web_report;
 
@@ -59,6 +60,7 @@ enum Page {
     Avatar,
     Connections,
     Profile,
+    ProfileQr,
     PublicAvatar,
     Experience,
     More,
@@ -101,6 +103,7 @@ pub struct ClientApp {
     avatar: avatar_ui::AvatarEditor,
     connections: connections::Connections,
     profile: profile::Profile,
+    profile_qr: Option<profile_qr::ProfileQr>,
     public_avatar: avatar_ui::AvatarEditor,
     profile_return: Page,
     profile_history: Vec<profile::Profile>,
@@ -162,6 +165,7 @@ impl ClientApp {
             avatar,
             connections: connections::Connections::new(options.offline),
             profile: profile::Profile::new(options.offline), profile_return: Page::Home,
+            profile_qr: None,
             profile_history: Vec::new(),
             profile_excursions: Vec::new(),
             public_avatar: avatar_ui::AvatarEditor::new(options.offline),
@@ -280,7 +284,7 @@ impl ClientApp {
         #[cfg(not(target_os = "android"))]
         self.close_report(ctx);
         match self.page {
-            Page::Profile => {
+            Page::Profile | Page::ProfileQr => {
                 if self.profile.user_id() != Some(user) || self.profile.is_drilldown() {
                     let previous = std::mem::replace(&mut self.profile, profile::Profile::new(self.options.offline));
                     self.profile_history.push(previous);
@@ -352,6 +356,7 @@ impl ClientApp {
     }
 
     fn open_experience(&mut self, ctx: &egui::Context, id: u64) {
+        if self.page == Page::ProfileQr { self.go(Page::Profile); }
         let game = self.profile.experience(id).filter(|_| self.page == Page::Profile)
             .or_else(|| self.home.games.iter().chain(&self.charts.games).chain(&self.search_feed.games).find(|game| game.universe_id == id)).cloned()
             .unwrap_or_else(|| Experience { universe_id: id, place_id: 0, name: "Loading…".into(), creator: String::new(),
@@ -363,8 +368,9 @@ impl ClientApp {
     }
 
     fn go(&mut self, page: Page) {
+        if page != Page::ProfileQr { self.profile_qr = None; }
         match page {
-            Page::Profile | Page::Avatar | Page::PublicAvatar => {},
+            Page::Profile | Page::Avatar | Page::PublicAvatar | Page::ProfileQr => {},
             #[cfg(not(target_os = "android"))]
             Page::Report | Page::Username | Page::Inventory | Page::Favorites => {},
             _ => self.profile_excursions.clear(),
@@ -410,6 +416,10 @@ impl ClientApp {
         self.details.poll(&ctx);
         self.more.sync_session(self.account.session.clone());
         self.more.poll();
+        if let Some(qr) = &mut self.profile_qr {
+            qr.sync_session(self.account.session.clone());
+            qr.poll(&ctx);
+        }
         if egui::Popup::is_any_open(&ctx) && ctx.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::Escape)) {
             egui::Popup::close_all(&ctx);
         }
@@ -424,6 +434,7 @@ impl ClientApp {
                     Page::Experience => self.page = self.detail_return,
                     Page::Profile => self.back_profile(),
                     Page::PublicAvatar => self.page = Page::Profile,
+                    Page::ProfileQr => self.go(Page::Profile),
                     Page::Avatar if self.avatar_from_profile => self.go(Page::Profile),
                     Page::About => self.go(Page::More),
                     Page::SafetySupport => self.go(Page::More),
@@ -663,11 +674,32 @@ impl ClientApp {
             if let Some(user) = self.details.profile_request.take() { self.open_profile(ui.ctx(), user); }
             return;
         }
+        if self.page == Page::ProfileQr {
+            if ui.button("‹ Back").clicked() { self.go(Page::Profile); return; }
+            ui.add_space(20.0);
+            ui.label(bold("QR Code", 28.0));
+            ui.add_space(24.0);
+            if self.account.session.is_some() && self.more.show_status(ui, 0.0) { return; }
+            if self.account.session.is_some() && !self.more.profile_qr_enabled() {
+                ui.label("QR code is unavailable.");
+                return;
+            }
+            let portrait = self.account.session.as_ref().filter(|session| self.profile.user_id() == Some(session.profile.id))
+                .and_then(|_| self.profile.portrait());
+            if self.profile_qr.as_mut().unwrap().show(ui, portrait) { self.account.open = true; }
+            return;
+        }
         if self.page == Page::Profile {
             match self.profile.show(ui, self.account.session.as_ref()) {
                 Some(profile::Action::Back) => self.back_profile(),
                 Some(profile::Action::Profile(user)) => self.open_profile(ui.ctx(), user),
                 Some(profile::Action::Login) => self.account.open = true,
+                Some(profile::Action::QrCode) => {
+                    self.go(Page::ProfileQr);
+                    let mut qr = profile_qr::ProfileQr::default();
+                    qr.sync_session(self.account.session.clone());
+                    self.profile_qr = Some(qr);
+                }
                 Some(profile::Action::Experience(id)) => self.open_experience(ui.ctx(), id),
                 #[cfg(not(target_os = "android"))]
                 Some(profile::Action::Report(user)) => {
@@ -737,7 +769,7 @@ impl ClientApp {
                 Page::Inventory => "Inventory",
                 #[cfg(not(target_os = "android"))]
                 Page::Favorites => "Favorites",
-                Page::Avatar | Page::PublicAvatar => "Avatar", Page::Connections => "Connections", Page::Profile => "Profile", Page::Experience => "Experience", Page::More => "More", Page::About => "About", Page::SafetySupport => "Help & Safety", Page::AppInformation => "App Information", Page::Settings => "Settings", Page::DevicePreferences => "Device Preferences",
+                Page::Avatar | Page::PublicAvatar => "Avatar", Page::Connections => "Connections", Page::Profile => "Profile", Page::ProfileQr => "QR Code", Page::Experience => "Experience", Page::More => "More", Page::About => "About", Page::SafetySupport => "Help & Safety", Page::AppInformation => "App Information", Page::Settings => "Settings", Page::DevicePreferences => "Device Preferences",
             },
         };
         let (heading, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 40.0), Sense::hover());
@@ -1209,6 +1241,12 @@ mod tests {
             assert!(app.page == Page::Profile);
             assert_eq!(app.profile.user_id(), Some(9));
         }
+        app.go(Page::ProfileQr);
+        app.profile_qr = Some(profile_qr::ProfileQr::default());
+        assert_eq!(app.profile_excursions.len(), 3);
+        back(&mut app);
+        assert!(app.page == Page::Profile && app.profile_qr.is_none());
+        assert_eq!(app.profile_excursions.len(), 3);
         back(&mut app);
         assert!(app.page == Page::PublicAvatar);
         assert_eq!(app.public_avatar.user_id, Some(8));
@@ -1237,6 +1275,10 @@ mod tests {
         app.avatar_from_profile = true;
         app.avatar.user_id = Some(7);
         app.open_profile(&ctx, 156);
+        app.go(Page::ProfileQr);
+        app.profile_qr = Some(profile_qr::ProfileQr::default());
+        back(&mut app);
+        assert!(app.page == Page::Profile && app.profile_qr.is_none());
         back(&mut app);
         assert!(app.page == Page::Avatar && app.avatar_from_profile);
         assert_eq!(app.avatar.user_id, Some(7));
@@ -1978,6 +2020,58 @@ mod tests {
                 },
             ]);
         }
+    }
+
+    #[test]
+    fn disabled_qr_policy_blocks_link_generation_and_logout_restores_login() {
+        let ctx = egui::Context::default();
+        let mut app = offline_app(&ctx);
+        let session = profile::tests::test_session();
+        app.more = more::More::new(false);
+        app.account.session = Some(session.clone());
+        app.more.sync_session(Some(session));
+        app.more.use_policy_json(r#"{"EnableProfileQrCode":false}"#);
+        app.go(Page::ProfileQr);
+        app.profile_qr = Some(profile_qr::ProfileQr::default());
+        let text = texts(&frame(&mut app, &ctx, 700.0));
+        assert!(text.contains("QR code is unavailable."));
+        assert!(!text.contains("Scan to view my profile."));
+        app.account.session = None;
+        assert!(texts(&frame(&mut app, &ctx, 700.0)).contains("Log in to view your QR code."));
+        click_text(&mut app, &ctx, "‹ Back");
+        assert_eq!(app.page, Page::Profile);
+        assert!(app.profile_qr.is_none());
+    }
+
+    #[test]
+    fn qr_back_and_other_destinations_keep_the_underlying_profile_route() {
+        let ctx = egui::Context::default();
+        let mut app = offline_app(&ctx);
+        app.open_profile(&ctx, 1);
+        let scroll = app.profile.scroll_id();
+        app.go(Page::ProfileQr);
+        app.profile_qr = Some(profile_qr::ProfileQr::default());
+        assert!(texts(&frame(&mut app, &ctx, 700.0)).contains("Log in to view your QR code."));
+        click_text(&mut app, &ctx, "‹ Back");
+        assert_eq!(app.page, Page::Profile);
+        assert!(app.profile_qr.is_none());
+        assert_eq!(app.profile.scroll_id(), scroll);
+        app.go(Page::ProfileQr);
+        app.profile_qr = Some(profile_qr::ProfileQr::default());
+        app.open_experience(&ctx, 994732206);
+        assert_eq!(app.detail_return, Page::Profile);
+        assert!(app.profile_qr.is_none());
+        input_frame(&mut app, &ctx, vec![egui::Event::Key {
+            key: egui::Key::Escape, physical_key: None, pressed: true,
+            repeat: false, modifiers: egui::Modifiers::NONE,
+        }]);
+        assert_eq!(app.page, Page::Profile);
+        assert_eq!(app.profile.scroll_id(), scroll);
+        app.go(Page::ProfileQr);
+        app.profile_qr = Some(profile_qr::ProfileQr::default());
+        app.open_profile(&ctx, 1);
+        assert_ne!(app.profile_return, Page::ProfileQr);
+        assert!(app.profile_qr.is_none());
     }
 
     #[test]
