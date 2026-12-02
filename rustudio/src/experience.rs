@@ -329,7 +329,7 @@ impl Details {
         ui.painter().rect_filled(rect, 12, style::colors(ui.ctx()).hover);
         if let Some(texture) = self.media.get(self.selected_media) { egui::Image::new(texture).corner_radius(12).paint_at(ui, rect); }
         if self.media.is_empty() { style::logo(ui.painter(), rect.center(), rect.height() * 0.25, style::colors(ui.ctx()).hover); }
-        if self.media.is_empty() && self.media_loading { ui.put(egui::Rect::from_center_size(rect.center(), Vec2::splat(28.0)), egui::Spinner::new()); }
+        if self.media.is_empty() && self.media_loading { egui::Spinner::new().paint_at(ui, egui::Rect::from_center_size(rect.center(), Vec2::splat(28.0))); }
         if self.media.len() > 1 {
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = 6.0;
@@ -548,6 +548,31 @@ mod tests {
         assert!(details.media.is_empty());
         assert_eq!(details.game.as_ref().unwrap().name, "Blox Fruits");
     }
+    #[test]
+    fn loading_spinner_keeps_the_hero_footer_at_the_saved_image_position() {
+        let mut footers = Vec::new();
+        for loaded in [false, true] {
+            let ctx = egui::Context::default();
+            crate::style::install(&ctx);
+            let mut details = Details::new(true);
+            details.media_loading = !loaded;
+            if loaded {
+                details.media.push(ctx.load_texture("hero", egui::ColorImage::filled([16, 9], HOVER), Default::default()));
+            }
+            let mut output = ctx.run_ui(egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, Vec2::new(700.0, 1000.0))), ..Default::default()
+            }, |ui| {
+                let top = ui.next_widget_position().y;
+                details.hero(ui, 572.0);
+                let footer = ui.button("Servers").rect;
+                assert!(footer.top() >= top + 572.0 * 9.0 / 16.0, "loading overlay rewound the hero footer: {footer:?}");
+                footers.push(footer);
+            });
+            output.textures_delta.clear();
+        }
+        assert_eq!(footers[0], footers[1]);
+    }
+
     #[test]
     fn gallery_and_summary_stay_within_narrow_content_width() {
         for width in [240.0, 328.0, 600.0, 1288.0] {

@@ -117,10 +117,14 @@ function Click-Control([string]$Name, [int]$ScrollDirection = -1) {
         $control = Find-Control $Name
         if ($null -ne $control -and !$control.Current.IsOffscreen -and $control.Current.IsEnabled) {
             $bounds = $control.Current.BoundingRectangle
+            Start-Sleep -Milliseconds 250
+            $settled = Find-Control $Name
+            if ($null -eq $settled -or !$bounds.Equals($settled.Current.BoundingRectangle)) { continue }
+            $control = $settled
             $origin = [ProfileInput+Point]::new()
             if (![ProfileInput]::ClientToScreen($window, [ref]$origin)) { throw 'Could not locate the native client.' }
             $visible = [System.Windows.Rect]::Intersect($bounds, [System.Windows.Rect]::new($origin.X + 64, $origin.Y + 86, 604, 492))
-            if (!$visible.IsEmpty -and $visible.Width -gt 8 -and $visible.Height -gt 8) {
+            if (!$visible.IsEmpty -and $visible.Width -gt 8 -and $visible.Height -ge [Math]::Min($bounds.Height, 32)) {
                 if ([ProfileInput]::GetForegroundWindow() -ne $window) { throw 'The rsblox window is not in the foreground.' }
                 $clicks.Add(@{ name = $Name; role = $control.Current.ControlType.ProgrammaticName; bounds = $bounds.ToString(); visible = $visible.ToString(); x = [int]($visible.X + $visible.Width / 2); y = [int]($visible.Y + $visible.Height / 2) })
                 [void][ProfileInput]::SetCursorPos([int]($visible.X + $visible.Width / 2), [int]($visible.Y + $visible.Height / 2))
