@@ -27,9 +27,9 @@ const PLATFORM_URL: &str = "https://apis.roblox.com/profile-platform-api/v1/prof
 #[serde(rename_all = "camelCase")]
 struct Platform { component_ordering: Vec<Component>, components: Components }
 
-#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq, Hash)]
 enum Component {
-    UserProfileHeader, About, Actions, CurrentlyWearing, Experiences, ProfileBackground,
+    UserProfileHeader, About, Actions, CurrentlyWearing, Experiences, ProfileBackground, Inventory, FavoriteExperiences,
     #[serde(other)] Other,
 }
 
@@ -42,6 +42,8 @@ struct Components {
     actions: Option<ProfileActions>,
     currently_wearing: Option<CurrentlyWearing>,
     experiences: Option<FeaturedExperiences>,
+    inventory: Option<CurrentlyWearing>,
+    favorite_experiences: Option<FeaturedExperiences>,
 }
 
 #[derive(Clone, Deserialize)]
@@ -264,6 +266,7 @@ impl Item {
 #[derive(Default)]
 struct Wearing {
     items: Vec<Item>,
+    revision: u64,
     requested: bool,
     loading: bool,
     error: Option<String>,
@@ -324,14 +327,19 @@ impl Counts {
     }
 }
 
-fn platform(session: Option<&RobloxSession>, user: u64, essential: bool) -> Result<Platform> {
-    let body = serde_json::json!({
+pub(crate) fn platform_body(user: u64, essential: bool) -> serde_json::Value {
+    serde_json::json!({
         "profileId": user, "profileType": "User",
         "components": [{"component": "UserProfileHeader"}, {"component": "About"}, {"component": "Actions"},
-            {"component": "CurrentlyWearing"}, {"component": "Experiences"}, {"component": "ProfileBackground"}],
+            {"component": "CurrentlyWearing"}, {"component": "Experiences"}, {"component": "ProfileBackground"},
+            {"component": "Inventory"}, {"component": "FavoriteExperiences"}],
         "includeComponentOrdering": true,
         "onlyEssentialComponents": essential,
-    });
+    })
+}
+
+fn platform(session: Option<&RobloxSession>, user: u64, essential: bool) -> Result<Platform> {
+    let body = platform_body(user, essential);
     match session {
         Some(session) => crate::diagnostics::decode(session.post(PLATFORM_URL, &body)?, PLATFORM_URL),
         None => crate::avatar_api::public_post_json(PLATFORM_URL, &body),
@@ -423,10 +431,10 @@ enum Event {
     UsernameAccess(u64, u64, Result<u64>),
     #[cfg(not(target_os = "android"))]
     UsernameResumed(u64, u64, Result<rustudio_account::Profile>),
-    Wearing(u64, Result<Vec<Item>>),
+    Wearing(u64, u64, Result<Vec<Item>>),
     Item(u64, Result<Box<Item>>),
     ItemFavorite(u64, (ItemType, u64), Result<bool>),
-    Featured(u64, Result<Vec<catalog::Experience>>),
+    Featured(u64, u64, Result<Vec<catalog::Experience>>),
     ItemImages(u64, Result<Vec<(crate::avatar_api::ImageKey, egui::ColorImage)>>),
     Portrait(u64, Option<egui::ColorImage>),
     Creations(u64, bool, String, Result<CreationPage>),
@@ -468,6 +476,7 @@ pub(crate) struct Profile {
     item_error: Option<String>,
     item_favorites: HashMap<(ItemType, u64), ItemFavorite>,
     featured: catalog::Feed,
+    featured_revision: u64,
     featured_requested: bool,
     featured_loading: bool,
     featured_error: Option<String>,
@@ -522,6 +531,7 @@ impl Profile {
             item: None, item_history: Vec::new(), item_revision: 0, item_visit: 0, item_loading: false, item_error: None,
             item_favorites: HashMap::new(),
             featured: catalog::Feed::new(offline), featured_requested: false, featured_loading: false, featured_error: None,
+            featured_revision: 0,
             item_images: HashMap::new(), item_images_requested: std::collections::HashSet::new(),
             item_images_loading: 0, item_images_error: None,
             loading: false, portrait_loading: false, tab: Tab::About, about_visit: 0, errors: Vec::new(),
@@ -716,9 +726,19 @@ impl Profile {
             platform.components.actions.as_ref().map(|_| Component::Actions),
             platform.components.currently_wearing.as_ref().map(|_| Component::CurrentlyWearing),
             platform.components.experiences.as_ref().map(|_| Component::Experiences),
+            platform.components.inventory.as_ref().map(|_| Component::Inventory),
+            platform.components.favorite_experiences.as_ref().map(|_| Component::FavoriteExperiences),
         ].into_iter().flatten().collect();
-        if platform.components.currently_wearing.is_some() { self.wearing.requested = false; }
-        if platform.components.experiences.is_some() { self.featured_requested = false; }
+        if platform.components.currently_wearing.is_some() || platform.components.inventory.is_some() {
+            self.wearing.revision += 1;
+            self.wearing.requested = false;
+            self.wearing.loading = false;
+        }
+        if platform.components.experiences.is_some() || platform.components.favorite_experiences.is_some() {
+            self.featured_revision += 1;
+            self.featured_requested = false;
+            self.featured_loading = false;
+        }
         if let Some(mut header) = platform.components.header.take() {
             if let (Some(previous), Some(current)) = (&self.request_names, &self.viewer_names)
                 && previous != current && self.user == Some(current.id) {
@@ -732,6 +752,8 @@ impl Profile {
         self.sections.actions = platform.components.actions.or(self.sections.actions.take());
         self.sections.currently_wearing = platform.components.currently_wearing.or(self.sections.currently_wearing.take());
         self.sections.experiences = platform.components.experiences.or(self.sections.experiences.take());
+        self.sections.inventory = platform.components.inventory.or(self.sections.inventory.take());
+        self.sections.favorite_experiences = platform.components.favorite_experiences.or(self.sections.favorite_experiences.take());
     }
 
     fn load_header(&mut self, ctx: &egui::Context) {
@@ -1207,26 +1229,36 @@ impl Profile {
 
     fn load_wearing(&mut self, ctx: &egui::Context) {
         if self.offline { return; }
+        if self.header_loading || self.body_loading { return; }
+        self.wearing.revision += 1;
+        let revision = self.wearing.revision;
         self.wearing.requested = true;
         self.wearing.loading = true;
         self.wearing.error = None;
-        let references = self.sections.currently_wearing.as_ref().unwrap().assets.clone();
+        let mut seen = std::collections::HashSet::new();
+        let references: Vec<_> = self.sections.currently_wearing.iter().chain(&self.sections.inventory)
+            .flat_map(|section| section.assets.clone()).filter(|item| seen.insert((item.item_type, item.asset_id))).collect();
         let (tx, ctx, generation, session) = (self.tx.clone(), ctx.clone(), self.account_generation, self.session.clone());
         std::thread::spawn(move || {
-            let _ = tx.send(Event::Wearing(generation, wearing_items(session.as_deref(), &references)));
+            let _ = tx.send(Event::Wearing(generation, revision, wearing_items(session.as_deref(), &references)));
             ctx.request_repaint();
         });
     }
 
     fn load_featured(&mut self, ctx: &egui::Context) {
         if self.offline { return; }
+        if self.header_loading || self.body_loading { return; }
+        self.featured_revision += 1;
+        let revision = self.featured_revision;
         self.featured_requested = true;
         self.featured_loading = true;
         self.featured_error = None;
-        let ids: Vec<_> = self.sections.experiences.as_ref().unwrap().experiences.iter().map(|game| game.universe_id).collect();
+        let mut seen = std::collections::HashSet::new();
+        let ids: Vec<_> = self.sections.experiences.iter().chain(&self.sections.favorite_experiences)
+            .flat_map(|section| section.experiences.iter().map(|game| game.universe_id)).filter(|id| seen.insert(*id)).collect();
         let (tx, ctx, generation, session) = (self.tx.clone(), ctx.clone(), self.account_generation, self.session.clone());
         std::thread::spawn(move || {
-            let _ = tx.send(Event::Featured(generation, catalog::experiences(&ids, session.as_deref())));
+            let _ = tx.send(Event::Featured(generation, revision, catalog::experiences(&ids, session.as_deref())));
             ctx.request_repaint();
         });
     }
@@ -1509,16 +1541,16 @@ impl Profile {
                         Err(error) => favorite.error = Some(error),
                     }
                 }
-                Event::Wearing(generation, result) => {
-                    if generation != self.account_generation { continue; }
+                Event::Wearing(generation, revision, result) => {
+                    if generation != self.account_generation || revision != self.wearing.revision { continue; }
                     self.wearing.loading = false;
                     match result {
                         Ok(items) => self.wearing.items = items,
                         Err(error) => self.wearing.error = Some(error),
                     }
                 }
-                Event::Featured(generation, result) => {
-                    if generation != self.account_generation { continue; }
+                Event::Featured(generation, revision, result) => {
+                    if generation != self.account_generation || revision != self.featured_revision { continue; }
                     self.featured_loading = false;
                     match result {
                         Ok(games) => self.featured.games = games,
@@ -1605,12 +1637,15 @@ impl Profile {
                 }
                 if !received.contains(&Component::About) { self.sections.about = None; }
                 if !received.contains(&Component::Actions) { self.sections.actions = None; }
-                if !received.contains(&Component::CurrentlyWearing) {
-                    self.sections.currently_wearing = None;
-                    self.wearing = Wearing::default();
+                if !received.contains(&Component::CurrentlyWearing) { self.sections.currently_wearing = None; }
+                if !received.contains(&Component::Inventory) { self.sections.inventory = None; }
+                if self.sections.currently_wearing.is_none() && self.sections.inventory.is_none() {
+                    self.wearing = Wearing { revision: self.wearing.revision + 1, ..Default::default() };
                 }
-                if !received.contains(&Component::Experiences) {
-                    self.sections.experiences = None;
+                if !received.contains(&Component::Experiences) { self.sections.experiences = None; }
+                if !received.contains(&Component::FavoriteExperiences) { self.sections.favorite_experiences = None; }
+                if self.sections.experiences.is_none() && self.sections.favorite_experiences.is_none() {
+                    self.featured_revision += 1;
                     self.featured = catalog::Feed::new(self.offline);
                 }
             }
@@ -1833,19 +1868,36 @@ impl Profile {
         action
     }
 
-    fn show_wearing(&mut self, ui: &mut egui::Ui) {
+    fn show_wearing(&mut self, ui: &mut egui::Ui, component: Component) -> Option<Action> {
         if !self.wearing.requested { self.load_wearing(ui.ctx()); }
-        ui.label(style::bold("Currently Wearing", 22.0));
+        let mut action = None;
+        ui.horizontal(|ui| {
+            ui.label(style::bold(match component { Component::Inventory => "Inventory", _ => "Currently Wearing" }, 22.0));
+            if component == Component::Inventory && ui.add_enabled(!self.offline && !self.header_loading && !self.body_loading && self.writing.is_none() && ProfileAction::ViewInventory.enabled(false, false), egui::Button::new("View All")).clicked() {
+                action = self.select_action(ui.ctx(), ProfileAction::ViewInventory);
+            }
+        });
         if self.wearing.loading { ui.spinner(); }
         if let Some(error) = &self.wearing.error {
             ui.colored_label(ui.visuals().error_fg_color, error);
             if ui.add_enabled(!self.offline, egui::Button::new("Retry items")).clicked() { self.load_wearing(ui.ctx()); }
         }
-        let images = self.wearing.items.iter().map(Item::image_key).collect();
+        let references = match component {
+            Component::Inventory => &self.sections.inventory.as_ref().unwrap().assets,
+            _ => &self.sections.currently_wearing.as_ref().unwrap().assets,
+        };
+        let items: Vec<_> = match component {
+            Component::Inventory => references.iter().filter_map(|reference| self.wearing.items.iter()
+                .find(|item| (item.item_type, item.id) == (reference.item_type, reference.asset_id))).collect(),
+            _ => self.wearing.items.iter().filter(|item| references.iter()
+                .any(|reference| (item.item_type, item.id) == (reference.item_type, reference.asset_id))).collect(),
+        };
+        let empty = items.is_empty();
+        let images = items.iter().map(|item| item.image_key()).collect();
         let mut selected = None;
-        egui::ScrollArea::horizontal().id_salt(self.scroll_namespace.with("wearing")).show(ui, |ui| {
+        egui::ScrollArea::horizontal().id_salt(self.scroll_namespace.with(component)).show(ui, |ui| {
             ui.horizontal(|ui| {
-                for item in &self.wearing.items {
+                for item in &items {
                     let (rect, response) = ui.allocate_exact_size(Vec2::new(150.0, 234.0), egui::Sense::click());
                     let cover = egui::Rect::from_min_size(rect.min, Vec2::splat(150.0));
                     let unavailable = self.item_images_requested.contains(&item.image_key()) && self.item_images_loading == 0 && !self.item_images.contains_key(&item.image_key());
@@ -1878,22 +1930,34 @@ impl Profile {
             self.item_images_requested.retain(|key| self.item_images.contains_key(key));
             self.item_images_error = None;
         }
-        if self.wearing.requested && !self.wearing.loading && self.wearing.error.is_none() && self.wearing.items.is_empty() {
+        if self.wearing.requested && !self.wearing.loading && self.wearing.error.is_none() && empty {
             ui.label("Items unavailable.");
             if ui.add_enabled(!self.offline, egui::Button::new("Retry items")).clicked() { self.load_wearing(ui.ctx()); }
         }
+        action
     }
 
-    fn show_featured(&mut self, ui: &mut egui::Ui) -> Option<Action> {
+    fn show_featured(&mut self, ui: &mut egui::Ui, component: Component) -> Option<Action> {
         if !self.featured_requested { self.load_featured(ui.ctx()); }
         let mut action = None;
         ui.horizontal(|ui| {
-            ui.label(style::bold("Experiences", 22.0));
-            if ui.button("View All").clicked() { self.tab = Tab::Creations; }
+            ui.label(style::bold(match component { Component::FavoriteExperiences => "Favorites", _ => "Experiences" }, 22.0));
+            let enabled = component != Component::FavoriteExperiences || (!self.offline && !self.header_loading && !self.body_loading
+                && self.writing.is_none() && ProfileAction::ViewFavorites.enabled(false, false));
+            if ui.add_enabled(enabled, egui::Button::new("View All")).clicked() {
+                if component == Component::FavoriteExperiences { action = self.select_action(ui.ctx(), ProfileAction::ViewFavorites); }
+                if component == Component::Experiences { self.tab = Tab::Creations; }
+            }
         });
+        let references = match component {
+            Component::FavoriteExperiences => &self.sections.favorite_experiences.as_ref().unwrap().experiences,
+            _ => &self.sections.experiences.as_ref().unwrap().experiences,
+        };
+        let games: Vec<_> = references.iter().filter_map(|reference| self.featured.games.iter()
+            .find(|game| game.universe_id == reference.universe_id).cloned()).collect();
         if self.featured_loading { ui.spinner(); }
-        if self.featured_requested && !self.featured_loading && self.featured_error.is_none() && self.featured.games.is_empty() {
-            let empty = self.sections.experiences.as_ref().unwrap().experiences.is_empty();
+        if self.featured_requested && !self.featured_loading && self.featured_error.is_none() && games.is_empty() {
+            let empty = references.is_empty();
             ui.label(match empty { true => "No experiences to display.", false => "Experiences unavailable." });
             if !empty && ui.add_enabled(!self.offline, egui::Button::new("Retry experiences")).clicked() { self.load_featured(ui.ctx()); }
         }
@@ -1901,11 +1965,10 @@ impl Profile {
             ui.colored_label(ui.visuals().error_fg_color, error);
             if ui.add_enabled(!self.offline, egui::Button::new("Retry experiences")).clicked() { self.load_featured(ui.ctx()); }
         }
-        egui::ScrollArea::horizontal().id_salt(self.scroll_namespace.with("featured")).show(ui, |ui| {
+        egui::ScrollArea::horizontal().id_salt(self.scroll_namespace.with(component)).show(ui, |ui| {
             ui.horizontal_top(|ui| {
-                for index in 0..self.featured.games.len() {
-                    let game = self.featured.games[index].clone();
-                    let response = crate::game_card(ui, &game, self.featured.textures.get(&game.universe_id), self.featured.image_unavailable(game.universe_id), 180.0);
+                for game in &games {
+                    let response = crate::game_card(ui, game, self.featured.textures.get(&game.universe_id), self.featured.image_unavailable(game.universe_id), 180.0);
                     if ui.is_rect_visible(response.rect) { self.featured.want_image(game.universe_id); }
                     if response.clicked() { action = Some(Action::Experience(game.universe_id)); }
                 }
@@ -2025,10 +2088,16 @@ impl Profile {
                     }
                 },
                 Component::CurrentlyWearing if self.sections.currently_wearing.as_ref().is_some_and(|wearing| !wearing.assets.is_empty()) => {
-                    self.show_wearing(ui);
+                    action = self.show_wearing(ui, component).or(action);
                 },
                 Component::Experiences if self.sections.experiences.is_some() => {
-                    action = self.show_featured(ui).or(action);
+                    action = self.show_featured(ui, component).or(action);
+                },
+                Component::Inventory if self.sections.inventory.as_ref().is_some_and(|inventory| !inventory.assets.is_empty()) => {
+                    action = self.show_wearing(ui, component).or(action);
+                },
+                Component::FavoriteExperiences if self.sections.favorite_experiences.as_ref().is_some_and(|favorites| !favorites.experiences.is_empty()) => {
+                    action = self.show_featured(ui, component).or(action);
                 },
                 _ => continue,
             }
@@ -2090,6 +2159,89 @@ mod tests {
         }];
         profile_frame(profile, ctx, width, events(true));
         profile_frame(profile, ctx, width, events(false)).0
+    }
+
+    #[test]
+    fn ordered_profile_collections_are_not_discarded_as_unknown_components() {
+        let ctx = egui::Context::default();
+        crate::style::install(&ctx);
+        let mut profile = Profile::new(true);
+        profile.open(&ctx, 1);
+        profile.merge_platform(crate::diagnostics::decode(serde_json::json!({
+            "componentOrdering": ["Inventory", "FavoriteExperiences"],
+            "components": {
+                "Inventory": {"assets": [{"assetId":192,"itemType":"Bundle"},{"assetId":607702162,"itemType":"Asset"}]},
+                "FavoriteExperiences": {"experiences": [{"universeId":994732206},{"universeId":1686885941}]}
+            }
+        }), PLATFORM_URL).unwrap(), true);
+        profile.wearing.requested = true;
+        profile.wearing.items = catalog_fixture();
+        profile.featured_requested = true;
+        profile.featured.games = catalog::test_experiences();
+        let scroll = profile.scroll_id();
+        let (_, output) = profile_frame(&mut profile, &ctx, 700.0, Vec::new());
+        let labels: Vec<_> = output.shapes.iter().filter_map(|shape| match &shape.shape {
+            egui::epaint::Shape::Text(text) => Some(text.galley.job.text.as_str()), _ => None,
+        }).collect();
+        assert!(labels.contains(&"Inventory"), "The original ordered Inventory component is missing.");
+        assert!(labels.contains(&"Favorites"), "The original ordered FavoriteExperiences component is missing.");
+        let position = |label| output.shapes.iter().find_map(|shape| match &shape.shape {
+            egui::Shape::Text(text) if text.galley.text() == label => Some(text.pos), _ => None,
+        }).unwrap();
+        assert!(position("Inventory").y < position("Favorites").y);
+        assert!(position("Korblox Deathspeaker").x < position("Roblox Baseball Cap").x);
+        assert!(position("Blox Fruits").x < position("Brookhaven RP").x);
+        assert!(!labels.contains(&"Korblox Deathspeaker Left Arm") && !labels.contains(&"Adopt Me!"));
+        click_profile(&mut profile, &ctx, 700.0, "Roblox Baseball Cap");
+        assert_eq!(profile.tab, Tab::Item(ItemType::Asset, 607702162));
+        assert!(profile.close_drilldown());
+        assert_eq!(profile.scroll_id(), scroll);
+        assert!(matches!(click_profile(&mut profile, &ctx, 700.0, "Blox Fruits"), Some(Action::Experience(994732206))));
+        profile.sections.inventory = None;
+        profile.offline = false;
+        assert_eq!(profile.tab, Tab::About);
+        #[cfg(not(target_os = "android"))]
+        {
+            assert!(matches!(click_profile(&mut profile, &ctx, 700.0, "View All"), Some(Action::Login)));
+            profile.session = Some(test_session());
+            assert!(matches!(click_profile(&mut profile, &ctx, 700.0, "View All"), Some(Action::Favorites(1))));
+        }
+        profile.sections.favorite_experiences.as_mut().unwrap().experiences.clear();
+        let (_, empty) = profile_frame(&mut profile, &ctx, 700.0, Vec::new());
+        assert!(!empty.shapes.iter().any(|shape| matches!(&shape.shape,
+            egui::Shape::Text(text) if ["Favorites", "Inventory", "No experiences to display."].contains(&text.galley.text()))));
+    }
+
+    #[test]
+    fn refreshed_collection_references_reject_inflight_metadata_from_the_same_viewer() {
+        let ctx = egui::Context::default();
+        let mut profile = Profile::new(true);
+        profile.user = Some(156);
+        profile.wearing.revision = 4;
+        profile.featured_revision = 7;
+        profile.wearing.items = catalog_fixture();
+        profile.featured.games = catalog::test_experiences();
+        profile.merge_platform(crate::diagnostics::decode(serde_json::json!({
+            "componentOrdering": ["Inventory", "FavoriteExperiences"],
+            "components": {"Inventory":{"assets":[]},"FavoriteExperiences":{"experiences":[]}}
+        }), PLATFORM_URL).unwrap(), false);
+        let scroll = profile.scroll_id();
+        let items = profile.wearing.items.len();
+        let games = profile.featured.games.len();
+        profile.tx.send(Event::Wearing(0, 4, Ok(Vec::new()))).unwrap();
+        profile.tx.send(Event::Featured(0, 7, Err("Old collection error".into()))).unwrap();
+        profile.poll_cached(&ctx);
+        assert_eq!(profile.wearing.items.len(), items);
+        assert_eq!(profile.featured.games.len(), games);
+        assert!(profile.featured_error.is_none());
+        assert_eq!(profile.scroll_id(), scroll);
+        assert!(!profile.wearing.requested && !profile.featured_requested);
+        profile.tx.send(Event::Wearing(0, profile.wearing.revision, Ok(Vec::new()))).unwrap();
+        profile.tx.send(Event::Featured(0, profile.featured_revision, Ok(Vec::new()))).unwrap();
+        profile.poll_cached(&ctx);
+        assert!(profile.wearing.items.is_empty() && profile.featured.games.is_empty());
+        profile.sync_session(Some(test_session()));
+        assert!(profile.sections.inventory.is_none() && profile.sections.favorite_experiences.is_none());
     }
 
     #[test]
@@ -3304,7 +3456,9 @@ mod tests {
                     "description": "Biography from ProfilePlatform", "joinDateTime": "2006-02-27T21:06:40.3Z"
                 })).unwrap());
                 platform.components.currently_wearing = Some(CurrentlyWearing { assets: vec![ItemRef { asset_id: 607702162, item_type: ItemType::Asset }] });
-                platform.components.experiences = Some(FeaturedExperiences { experiences: vec![UniverseRef { universe_id: 1686885941 }] });
+                platform.components.experiences = Some(FeaturedExperiences {
+                    experiences: catalog::test_experiences().iter().map(|game| UniverseRef { universe_id: game.universe_id }).collect(),
+                });
                 profile.tx.send(Event::Header(0, Ok(Box::new(platform)))).unwrap();
                 profile.poll(&ctx);
                 profile.wearing.requested = true;
@@ -3538,10 +3692,10 @@ mod tests {
         profile.offline = true;
         profile.sync_session(Some(test_session()));
         for result in [Ok(Vec::new()), Err("Old wearing failure".into())] {
-            profile.tx.send(Event::Wearing(generation, result)).unwrap();
+            profile.tx.send(Event::Wearing(generation, 0, result)).unwrap();
         }
-        profile.tx.send(Event::Featured(generation, Ok(catalog::test_experiences()))).unwrap();
-        profile.tx.send(Event::Featured(generation, Err("Old experiences failure".into()))).unwrap();
+        profile.tx.send(Event::Featured(generation, 0, Ok(catalog::test_experiences()))).unwrap();
+        profile.tx.send(Event::Featured(generation, 0, Err("Old experiences failure".into()))).unwrap();
         profile.tx.send(Event::ItemImages(generation, Ok(vec![(key, egui::ColorImage::filled([1, 1], egui::Color32::RED))]))).unwrap();
         profile.tx.send(Event::ItemImages(generation, Err("Old image failure".into()))).unwrap();
         profile.poll(&ctx);
@@ -3915,9 +4069,11 @@ mod tests {
                 profile.user = Some(1);
                 profile.identity = Some(identity());
                 profile.component_ordering = vec![Component::CurrentlyWearing];
-                profile.sections.currently_wearing = Some(CurrentlyWearing { assets: vec![ItemRef { asset_id: 192, item_type: ItemType::Bundle }] });
                 profile.wearing.requested = true;
                 profile.wearing.items = catalog_fixture();
+                profile.sections.currently_wearing = Some(CurrentlyWearing {
+                    assets: profile.wearing.items.iter().map(|item| ItemRef { asset_id: item.id, item_type: item.item_type }).collect(),
+                });
                 let main_scroll = profile.scroll_id();
                 click_profile(&mut profile, &ctx, width, "Korblox Deathspeaker");
                 assert_eq!(profile.tab, Tab::Item(ItemType::Bundle, 192));

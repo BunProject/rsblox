@@ -57,16 +57,7 @@ pub fn run(args: impl Iterator<Item = String>) -> Result<(), String> {
         Command::Get(url) => session.get::<serde_json::Value>(&url)?,
         Command::Profile { user, essential } => session.post(
             "https://apis.roblox.com/profile-platform-api/v1/profiles/get",
-            &serde_json::json!({
-                "profileId": user.map(NonZeroU64::get).unwrap_or(session.profile.id),
-                "profileType": "User",
-                "components": [
-                    {"component": "UserProfileHeader"}, {"component": "About"}, {"component": "Actions"},
-                    {"component": "CurrentlyWearing"}, {"component": "Experiences"}, {"component": "ProfileBackground"}
-                ],
-                "includeComponentOrdering": true,
-                "onlyEssentialComponents": essential
-            }),
+            &crate::profile::platform_body(user.map(NonZeroU64::get).unwrap_or(session.profile.id), essential),
         )?,
     };
     println!("{}", serde_json::to_string_pretty(&output).map_err(|_| "Could not format the account response.")?);

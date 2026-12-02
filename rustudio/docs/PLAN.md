@@ -16,7 +16,7 @@
 
 桌面啟用既有 eframe AccessKit，遊戲卡提供實際名稱與 Button 語意及鍵盤焦點，以供 Windows UI Automation 取得控制項而非猜點按座標。新增訪客 Profile → Rocket Arena → Servers → 使用者創作者 Profile → 公開 Avatar 2D → Escape 逐層返回的 Windows 實體滑鼠／鍵盤流程與圖像／結果紀錄；公開來源前置資料缺失明記 inconclusive，不把啟動畫面、編譯或腳本存在當成流程通過。這不是原版 Windows runtime 的逐像素比較，也不新增 WebView 操作／裝置測試。
 
-本機原版／備用字型各128項通過、15項有意略過；Linux／Windows all-target 與 Android arm64 library Clippy、Linux雙 binary 建置、19項來源解析測試通過。新工具 help 與空值拒絕實際執行通過；env 格式／實際檔案讀取／錯誤不含憑證／過期匯入事件／離線隔離及原生語意樹有直接回歸。有效帳號身份及 Profile 兩分割已取得實際唯讀服務證據；Windows user1 訪客點按／逐層返回已在3002581取得實證；新 Inventory／Favorites 交付、完整登入／真實寫入仍需各自證據，不用這些本機檢查冒充。
+本機原版／備用字型各130項通過、15項有意略過；Linux／Windows all-target 與 Android arm64 library Clippy、Linux雙 binary 建置、19項來源解析測試通過。新工具 help 與空值拒絕實際執行通過；env 格式／實際檔案讀取／錯誤不含憑證／過期匯入事件／離線隔離及原生語意樹有直接回歸。有效帳號身份及 Profile 兩分割已取得實際唯讀服務證據；Windows user1 訪客點按／逐層返回已在3002581取得實證；Inventory／Favorites contextual版 cf68d2b 的 CI已成功，WebView操作仍由使用者驗證；新有序主內容版本的交付、完整登入／真實寫入仍需各自證據，不用這些本機檢查冒充。
 
 已授權原生 Linux 啟動另取得非空 About、穿戴資料／圖片及 populated Following 列表；僅算指定路由啟動畫面，不算點按／返回／分頁／跨帳號端到端。實際資料揭露 games API description 為 null，以及匿名受限作品的 id/root0／genre null placeholder：已修正 catalog／detail 入口 nullable 型別，Profile 精選與詳情 metadata 改沿用目前已授權 session，匿名仍不虛構受限作品，詳情拒絕 root0。換帳號清除 actor-scoped metadata／圖片／列表／游標／收藏，舊 channel 丟棄並以新檢視者重載，保留 route／tab／scroll 身分。修正前兩個 description 回歸確實失敗，修正後批次及詳情／帳號清除測試通過；原生現有三張作品卡不再整組解析失敗。該畫面的暗色 Roblox 標誌起初被誤判為 loading／unavailable；後續實際 icons 回應為 Completed，下載的420px CDN 圖確認是服務提供的預設作品圖，不是自訂作品圖片或完整圖片政策驗證。非拉丁標題仍有缺字；私人人物資料／原始 PNG 只留本機忽略目錄。
 
@@ -47,6 +47,12 @@ run46669057329 已保留正常退出0及 failure frame/tree，但在 Servers 前
 `3002581` / run46859606565 已核對實際 navigation.json 為 passed／退出0及15張流程圖：訪客 Profile → Rocket Arena → Servers → By Roblox Hyperlink → 創作者 Profile → 真實2D Avatar，再逐層 Escape 回創作者／原 Servers／原 Profile。Other Servers 標題已可見；返回的伺服器內容區逐像素相同。此例兩個 Profile 都是 user1，不能外推不同人物 Windows 歷史、登入寫入、Windows3D、伺服器列或原版 runtime／裝置。Android job 亦成功；新 Inventory／Favorites 尚待自己的 CI 交付。
 
 實際服務回傳的 ViewInventory／ViewFavorites 原先被當成 Other 而略過。已對照原版 #2420／#47554 的 GenericWebPage 庫存網址，以及 #47595 的 favorites#!/places 目標，桌面 contextual 現沿用既有 private ProfileBrowser 接上原網址／標題／目前 session；不開外部瀏覽器。訪客走既有登入，Android 保持停用；新的兩個頁面保留巢狀來源及本人 Avatar，關閉／帳號／可見性邊界沿用既有邏輯，不誤觸 Username 專屬讀回。控制項回歸先因標籤缺席失敗、後通過；覆蓋服務順序、平台、登入、他人目標及無寫入／捲動／帳號替換，既有 nested controller 回歸亦覆蓋新路由且不建立 WebView。兩字型各128項、三平台 Clippy／Linux binaries 通過。依交接未新增或執行 WebView 操作／原生／裝置測試，不宣稱網站操作與所有政策已驗證。
+
+`cf68d2b` / run46861823294 兩個建置成功，另已核對其實際 navigation.json 為 passed／正常退出0，原本的 Windows user1 訪客實體導航回歸保持通過；這不算 Inventory／Favorites 網站操作或新主內容版本的交付驗證。
+
+原版 #47556 的 InventoryContainer 讀取 Inventory.assets、保留服務參照順序並連到商品詳情；#47594／#47598 從 FavoriteExperiences.experiences 讀取並以 Favorites 標題呈現，沒有列時不產生區塊。原先 GUI／帳號工具都未請求這兩個主內容元件；現共用同一唯讀 request body，納入兩者的有序分割合併／完整成功後移除／帳號清除。重用原有商品與作品批次 metadata／圖片快取，不把 Inventory 混進穿戴列或 Favorites 混進精選作品；Inventory 保留參照順序，穿戴仍採原本售價／ID排序，兩種作品各自保留參照順序與獨立橫向捲動。分割更新增加 metadata revision，拒絕同帳號較舊回應；失敗仍保留成功快取。個別列沿用站內商品／遊戲詳情與返回；桌面 View All 沿用已接上的原版 Inventory／Favorites 私密頁，未建立或測試 WebView。直接控制項回歸先因 Inventory 缺席失敗，現覆蓋篩選／順序／導覽／返回／空元件隱藏／登入／過期 metadata，並修正兩個舊測試中參照與 metadata 不一致的 setup，沒有放寬原導覽斷言。
+
+實際已授權 supplementary 查詢提供非空 FavoriteExperiences、未提供 Inventory。原生 Linux 二進位 SHA256 `63a0daa1b9e48b3c803e0e02395b7d952405d0a71cb60bf208d24c2834031132` 顯示實際四張收藏作品卡（三張自訂圖片、一張服務預設圖），可點進第一張作品的實際詳情／已收藏唯讀狀態、切下一張真實媒體、選 Servers 並看到兩列實際人數／其中一列 ping。Escape 回到 Profile 後內容區 `(96,302,1380,951)` 逐像素相同；實際縮至700×600後仍可看收藏列，Shift＋滾輪能橫向到第四張。正常關閉退出0。兩字型各130項、三平台 Clippy／Linux雙 binary／19項來源解析通過。未切換收藏狀態、未加入伺服器或寫入帳號，不外推 Inventory 非空服務／原生流程、Windows新元件、裝置、所有政策或原版像素一致性；私人回應／圖僅留忽略目錄。
 
 ### 當前執行項目：社交列表與連續瀏覽
 
@@ -90,6 +96,8 @@ Windows／Android 建置 [46232589302](https://github.com/BunProject/rsblox/acti
 - [x] 依實際 `componentOrdering` 顯示已支援的 header／About／CurrentlyWearing／Experiences；缺席元件不產生標題、空資料訊息或空白區塊。
 - [x] 以原版 catalog items/details 讀取 Asset／Bundle 商品資料，套用原版售價／下架／ID 排序與真實縮圖；匿名 POST 使用實測必要的一次 CSRF 換票，保留驗證挑戰與 HTTPS 邊界。
 - [x] 精選 Experiences 保留服務 universe 順序，連至站內遊戲詳情；View All 進入既有公開作品分頁，返回主內容時保留人物、分頁與捲動身分。
+- [x] 接入原版 Inventory／FavoriteExperiences 主內容：實際請求、順序／存在條件、共用 metadata／圖片快取、個別商品／作品導覽、空列隱藏及 metadata revision；收藏作品已有已授權 Linux 四張卡／詳情／媒體／Servers／返回／窄版橫捲實證。
+- [ ] 取得非空 Inventory 的服務／原生端到端，以及新收藏／Inventory 區塊的 Windows／裝置、完整政策與原版佈局驗證。
 - [x] Creations 的 Refresh 留在目前人物／作品分頁並保留捲動身分；只在第一頁成功後替換舊作品，失敗保留成功內容，generation 拒絕舊分頁，載入中禁止重複刷新；尚未請求時不宣稱沒有公開作品，缺少 Header／Users 名稱也不使作品 loader panic。
 - [x] 主 Profile／About 詳情重新整理保留同一人物、session、成功元件／圖片／收藏快取與捲動身分；舊 generation 丟棄，兩分割皆成功才移除已缺席元件，補充失敗可局部重試，不把暫時失敗當空資料。公開 identity／portrait 可重取，舊回應不覆蓋已接受名稱；三種社交列表第一頁成功才替換，分頁追加去重，失敗保留列表／頭像，重新整理不重設列表捲動身分。訪客列表只刷新可見 metadata，仍保留登入入口。
 - [x] 遊戲使用者開發者依原版 deferred22 #4371 進站內 Profile；巢狀人物／同一遊戲重訪／唯讀 Avatar 能逐層返回，保留實際頁面物件、遊戲分頁／媒體／伺服器／捲動身分與既有 Profile 歷史；快取頁同步帳號／已接受名稱並拒絕登出前的舊回應，不替換自己的 Avatar editor。群組／平台政策、登入後操作及原版像素一致性仍未完成。
