@@ -42,7 +42,7 @@ pub fn run(args: impl Iterator<Item = String>) -> Result<(), String> {
     let action = args.next().unwrap_or_else(|| "check".into());
     let command = match action.as_str() {
         "--help" | "-h" => {
-            println!("Usage: rsblox-account [--env-file FILE] [check | avatar-preview | photo-avatar [EMOTE_ID] | get HTTPS_URL | profile [USER_ID] | profile-details [USER_ID]]\n\nReads a literal RSBLOX_ROBLOSECURITY assignment from .env, validates the account with Roblox, then prints JSON. Profile and avatar-preview commands are read-only POST queries. Desktop photo-avatar prepares native avatar resources and optionally reads an equipped emote animation. No account mutations or keyring storage are performed.");
+            println!("Usage: rsblox-account [--env-file FILE] [check | avatar-preview | photo-avatar [EMOTE_ID] | get HTTPS_URL | profile [USER_ID] | profile-details [USER_ID]]\n\nReads a literal RSBLOX_ROBLOSECURITY assignment from .env, validates the account with Roblox, then prints JSON. Profile and avatar-preview commands are read-only POST queries. Desktop photo-avatar prepares native avatar resources and optionally poses an equipped emote's original thumbnail keyframe, and prints pose/camera calculations rather than an image. No account mutations or keyring storage are performed.");
             return Ok(());
         }
         "check" => Command::Check,
@@ -76,11 +76,21 @@ pub fn run(args: impl Iterator<Item = String>) -> Result<(), String> {
                 if !prepared.emotes.iter().any(|emote| emote.asset_id == id.get()) { return Err("Choose an equipped emote for this avatar.".to_string()); }
                 crate::avatar_photo_assets::animation(&session, id.get())
             }).transpose()?;
+            let mut scene = crate::avatar_photo_scene::Scene::new(prepared)?;
+            let pose = scene.pose(animation.as_ref());
+            let framing = scene.closeup(&crate::avatar_photo_scene::Cutout { viewport_height: 600.0, top: 60.0, diameter: 300.0 }, 1.0, 0.0);
             serde_json::json!({
-                "modelInstances":prepared.doc.dom.descendants_of(prepared.model).count(),
-                "nativeJoints":rustudio_engine::rig::Rig::read(&prepared.doc, prepared.model).joints.len(),
-                "equippedEmotes":prepared.emotes.len(),
-                "animationInstances":animation.as_ref().map(|clip| clip.descendants().count()),
+                "modelInstances":scene.avatar.doc.dom.descendants_of(scene.avatar.model).count(),
+                "nativeJoints":rustudio_engine::rig::Rig::read(&scene.avatar.doc, scene.avatar.model).joints.len(),
+                "equippedEmotes":scene.avatar.emotes.len(),
+                "animationInstances":animation.as_ref().map(|clip| clip.dom.descendants().count()),
+                "thumbnailFrame":animation.as_ref().map(|clip| clip.frame_index),
+                "thumbnailTime":animation.as_ref().map(|clip| clip.time),
+                "pose":pose,
+                "closeup":{"viewportHeight":600,"cutoutTop":60,"cutoutDiameter":300,
+                    "fieldOfView":framing.field_of_view_deg,"cutoutFieldOfView":framing.cutout_field_of_view_deg,
+                    "distance":framing.distance,"cameraPosition":framing.camera.pos.to_array(),
+                    "cameraRotation":framing.camera.rot.to_cols_array(),"focus":framing.focus.to_array()},
                 "accountWrites":false,
             })
         }

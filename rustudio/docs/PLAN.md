@@ -94,7 +94,14 @@ GET v4/avatar?selectionTypes=3 取得實際配置；使用者 Save 才 PATCH v4/
 
 已將真實外觀／R15動態頭／模型清除可執行 scripts／原生 dress／mesh、texture、衣物參照與版本化 cache接入產品 `avatar_photo_assets.rs`；桌面唯讀 `photo-avatar [EMOTE_ID]` 可準備本人外觀並讀取已裝備表情的實際動畫，只輸出節點／關節數，不冒充照片預覽。缺少資源時由官方版本服務取得真實 avatar與PlayerScripts子集，在自動清理的 staging解壓、驗證後才移入安裝位置；不偽造資料夾。CDN傳輸不轉送 session，共用匿名連線池；保留 HTTPS443／來源／容量限制，補實際 ZIP Windows路徑及 scripts清除回歸。
 
-最終產品 binary 在全新隔離HOME、無資源覆寫／明確缺失API dump下，於4.89秒成功安裝255個真實檔案、組裝本人219個節點／15個 native joints並讀出1,188個動畫節點，退出0且staging已清除；完整 saved Avatar與env皆未變。早期兩次傳輸失敗仍保留，不當成功。兩字型各147通過／15有意略過、Linux／Windows all-target與Android API28 Clippy、雙binary及19 parser通過；Windows交叉編譯已換實際Clang19.1.1通過，未修改upstream或繞過MSVC STL版本檢查。這不是產品viewport／pose／相機／儲存證據，先前真正帶貼圖／FACS影像仍屬隔離研究；照片主頁／草稿／Back／帳號隔離與accepted-only存圖繼續進行，四頁整體目標未完成。dist暫維持已獨立核對的422aa73，待新CI套件完成後再核對替換。
+最終產品 binary 在全新隔離HOME、無資源覆寫／明確缺失API dump下，於4.89秒成功安裝255個真實檔案、組裝本人219個節點／15個 native joints並讀出1,188個動畫節點，退出0且staging已清除；完整 saved Avatar與env皆未變。早期兩次傳輸失敗仍保留，不當成功。兩字型各147通過／15有意略過、Linux／Windows all-target與Android API28 Clippy、雙binary及19 parser通過；Windows交叉編譯已換實際Clang19.1.1通過，未修改upstream或繞過MSVC STL版本檢查。這不是產品viewport／pose／相機／儲存證據，先前真正帶貼圖／FACS影像仍屬隔離研究；照片主頁／草稿／Back／帳號隔離與accepted-only存圖繼續進行，四頁整體目標未完成。接續已獨立核對CI47114532771的22張啟動／15張實體導覽圖、兩個PE、notices／template／字型來源、APK v2簽章／ZIP與ELF16KB／SDK／landscape；dist已替換為7b661b5的這批bytes，尚不含較新的定格／相機計算。
+
+### Profile 照片：原版定格與 Closeup 取景計算（介面仍待接上）
+
+已依 pinned Windows Thumbnailing/EmoteUtility #3545 的索引規則選取真正 ThumbnailKeyframe，不把27誤當27/30秒，也不重排 clip：本人 Hello 第27個 keyframe 的 Time為1.094秒。產品沿用實際 native Rig 解出15個 joint transforms／21個部件，套用該格2個 NumberPose臉部控制；無顯式預設屬性時漏套臉部通道的回歸已先失敗再修正。切換／清除姿勢會重設舊 Motor6D、Bone與臉部通道。
+
+Closeup 計算已依原版 #46493／#46495／#46497與 Thumbnailing Camera／CFrame／CharacterUtility：從實際 Head朝向及頭部配件包圍盒取景、在頭底裁去垂掛配件、排除背部等非頭部配件，使用1.1邊距、70度 viewport與真正cutout FOV／偏移，並限制距離0.5–2.5／旋轉±60度。針對索引／default／無序time、姿勢求解與臉部重設、配件裁界、非置中投影與clamp測試通過。實際唯讀 CLI確認同一外觀與session檔未變；這只證明產品定格／矩陣計算，仍不算已渲染照片頁、FullBody、互動相機、返回／草稿隔離或照片儲存完成。
+
 
 ### 當前執行項目：社交列表與連續瀏覽
 

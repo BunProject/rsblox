@@ -18,6 +18,66 @@ pub(super) struct Prepared {
     pub emotes: Vec<crate::avatar_api::Emote>,
 }
 
+pub(super) struct Animation {
+    pub dom: rbx_dom_weak::WeakDom,
+    pub frame_index: usize,
+    pub time: f64,
+    pub joints: Vec<(String, String, rustudio_core::math::Xform)>,
+    pub controls: Vec<(String, String, String, f32)>,
+}
+
+impl Animation {
+    fn select(dom: rbx_dom_weak::WeakDom, frame_index: Option<f64>) -> Result<Self> {
+        use rustudio_core::math::Xform;
+        let sequence = dom.descendants().find(|instance| instance.class == "KeyframeSequence")
+            .ok_or("This emote's animation could not be loaded.")?;
+        let frames: Vec<_> = sequence.children().iter().copied()
+            .filter(|id| dom.get_by_ref(*id).unwrap().class == "Keyframe").collect();
+        let requested = frame_index.unwrap_or(0.0);
+        if frames.is_empty() || !requested.is_finite() || requested.fract() != 0.0 {
+            return Err("This emote has an invalid thumbnail keyframe.".into());
+        }
+        let index = match requested > 0.0 && requested <= frames.len() as f64 {
+            true => requested as usize,
+            false => frames.len().div_ceil(2),
+        };
+        let frame = dom.get_by_ref(frames[index - 1]).unwrap();
+        let time = number(frame.properties.get(&ustr("Time"))).unwrap_or(0.0);
+        if !time.is_finite() || time < 0.0 { return Err("This emote has an invalid keyframe time.".into()); }
+        let mut joints = Vec::new();
+        let mut controls = Vec::new();
+        for instance in dom.descendants_of(frame.referent()) {
+            let parent = dom.get_by_ref(instance.parent()).unwrap();
+            if instance.class == "Pose" && parent.class == "Pose" {
+                let transform = match instance.properties.get(&ustr("CFrame")) {
+                    Some(Variant::CFrame(frame)) => Xform::from_cframe(frame),
+                    None => Xform { pos: glam::Vec3::ZERO, rot: glam::Mat3::IDENTITY },
+                    _ => return Err("This emote has an invalid joint pose.".into()),
+                };
+                if !transform.pos.is_finite() || !transform.rot.is_finite() {
+                    return Err("This emote has an invalid joint pose.".into());
+                }
+                joints.push((parent.name.clone(), instance.name.clone(), transform));
+            }
+            if instance.class != "NumberPose" || parent.class != "Folder" { continue; }
+            let owner = dom.get_by_ref(parent.parent()).unwrap();
+            if owner.class != "Pose" { continue; }
+            let value = number(instance.properties.get(&ustr("Value"))).unwrap_or(0.0) as f32;
+            if !value.is_finite() { return Err("This emote has an invalid facial pose.".into()); }
+            controls.push((owner.name.clone(), parent.name.clone(), instance.name.clone(), value));
+        }
+        Ok(Self { dom, frame_index: index, time, joints, controls })
+    }
+}
+
+fn number(value: Option<&Variant>) -> Option<f64> {
+    match value {
+        Some(Variant::Float64(value)) => Some(*value),
+        Some(Variant::Float32(value)) => Some(f64::from(*value)),
+        _ => None,
+    }
+}
+
 fn download(address: &str, limit: u64) -> Result<Vec<u8>> {
     let address = url::Url::parse(address).map_err(|_| "Roblox returned an invalid avatar resource address.")?;
     if address.scheme() != "https" || address.port_or_known_default() != Some(443)
@@ -244,25 +304,49 @@ pub(super) fn prepare(session: &RobloxSession) -> Result<Prepared> {
     Ok(Prepared { doc, model, emotes: crate::avatar_api::emotes(session)? })
 }
 
-pub(super) fn animation(session: &RobloxSession, id: u64) -> Result<rbx_dom_weak::WeakDom> {
+pub(super) fn animation(session: &RobloxSession, id: u64) -> Result<Animation> {
     let bytes = deliver(session, vec![json!({"assetId":id,"requestId":"emote"})])?.pop().unwrap();
     let wrapper = model(&bytes)?;
-    let animation = wrapper.descendants().find(|instance| instance.class == "Animation")
-        .and_then(|instance| ["AnimationId", "AnimationContent"].into_iter().find_map(|key| rustudio_core::doc::content_string(instance.properties.get(&ustr(key)).cloned())))
+    let instance = wrapper.descendants().find(|instance| instance.class == "Animation")
+        .ok_or("This emote has no animation.")?;
+    let frame_index = instance.children().iter().filter_map(|id| wrapper.get_by_ref(*id))
+        .find(|child| child.class == "NumberValue" && child.name == "ThumbnailKeyframe")
+        .and_then(|child| number(child.properties.get(&ustr("Value"))));
+    let animation = ["AnimationId", "AnimationContent"].into_iter()
+        .find_map(|key| rustudio_core::doc::content_string(instance.properties.get(&ustr(key)).cloned()))
         .and_then(|reference| rustudio_core::assets::asset_ref(&reference))
         .ok_or("This emote has no animation.")?;
     let bytes = match animation.version {
         None => deliver(session, vec![json!({"assetId":animation.id,"requestId":"clip"})])?.pop().unwrap(),
         Some(version) => versioned(session, animation.id, version)?,
     };
-    let clip = model(&bytes)?;
-    if !clip.descendants().any(|instance| instance.class == "KeyframeSequence") { return Err("This emote's animation could not be loaded.".into()); }
-    Ok(clip)
+    Animation::select(model(&bytes)?, frame_index)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn emote_thumbnail_uses_the_authored_keyframe_index_not_a_frame_rate_or_sorted_time() {
+        use rbx_dom_weak::{InstanceBuilder, WeakDom};
+        let sequence = || WeakDom::new(InstanceBuilder::new("KeyframeSequence")
+            .with_child(InstanceBuilder::new("Keyframe").with_property("Time", 8.0_f32))
+            .with_child(InstanceBuilder::new("Keyframe").with_property("Time", 1.25_f32))
+            .with_child(InstanceBuilder::new("Keyframe").with_property("Time", 4.5_f32)));
+        let authored = Animation::select(sequence(), Some(3.0)).unwrap();
+        assert_eq!((authored.frame_index, authored.time), (3, 4.5));
+        let default = Animation::select(sequence(), None).unwrap();
+        assert_eq!((default.frame_index, default.time), (2, 1.25));
+        for index in [0.0, -1.0, 4.0] {
+            let fallback = Animation::select(sequence(), Some(index)).unwrap();
+            assert_eq!((fallback.frame_index, fallback.time), (2, 1.25));
+        }
+        for index in [1.5, f64::NAN, f64::INFINITY] {
+            assert!(Animation::select(sequence(), Some(index)).is_err());
+        }
+        assert!(Animation::select(WeakDom::new(InstanceBuilder::new("KeyframeSequence")), None).is_err());
+    }
 
     #[test]
     fn official_windows_archive_layout_is_normalized_without_permitting_path_escape() {

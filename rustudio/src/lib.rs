@@ -6,6 +6,8 @@ mod avatar_api;
 mod avatar_ui;
 #[cfg(not(target_os = "android"))]
 mod avatar_photo_assets;
+#[cfg(not(target_os = "android"))]
+mod avatar_photo_scene;
 mod catalog;
 mod assets;
 mod connections_api;

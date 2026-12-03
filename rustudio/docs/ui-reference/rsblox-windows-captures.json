@@ -1,5 +1,43 @@
 {
   "application": "rsblox",
+  "profilePhotoAssetsBuildVerification": {
+    "commit": "7b661b58d45d7686ee3de981028b393a8efdc3dd",
+    "run": "https://github.com/BunProject/rsblox/actions/runs/47114532771",
+    "ciConclusion": "success",
+    "packageSha256": {
+      "rsblox.exe": "bf350c8c061bcd635a6f21cac8fb4ea7887d819502dcb4c6d75869ab14a112ef",
+      "rsblox-account.exe": "299dace9bd675f2830a13ce05d80de36689f7ef37cb01e658dda2256a0cbe6cc",
+      "rsblox-android-arm64.apk": "bd797c362e3fe245150e4e8f0b26650270b583bc2fb423e9b61b71b55050129b"
+    },
+    "captureManifestSha256": {
+      "fallback": "d06570902946821936470855f3159961ad871d3adf760df0ea96e00325cfeadc",
+      "portable-reference": "a5880ecf17ae69e81473f286475076575c490f10b85376223941748189340ea5"
+    },
+    "fontManifestSha256": "f754ec66f0d322751a8b2a9a91085b0d3a4a30ae4bcf69eb32168a52ac9aeccb",
+    "navigationReportSha256": "0e05c31630493b8f4b61073d4a315ce6b1c35a8b9491397db878d79eb11867da",
+    "startupPngsDecodedAndChecked": 22,
+    "navigationPngsDecodedAndChecked": 15,
+    "navigationStatus": "passed",
+    "navigationExitCode": 0,
+    "navigationFontMode": "fallback",
+    "physicalClicks": 5,
+    "navigationScope": "Real guest Windows Profile, experience Servers, User creator, public saved 2D Avatar and Back/Escape. No authenticated loader, photo-pose/camera, writes or WebView operations.",
+    "serversReturnComparison": {
+      "baseline": "profile-navigation/click-3-hover.png",
+      "returned": "profile-navigation/servers-return.png",
+      "crop": [96,86,650,575],
+      "onlyDifference": "140 creator-hover underline pixels at crop-relative [1,193,71,195]; the rest of the crop is identical."
+    },
+    "reviewedFrames": "Narrow Profile has actual catalog429/Retry items; Other Servers has no visible rows; public Avatar has the actual saved2D image. No authenticated photo inference.",
+    "packageChecks": {
+      "windowsGuiAndAccountConsole": "Both PE32+ x86-64, correct GUI/console subsystems, matching sidecar SHA256.",
+      "notices": "Both package notices/helper/empty session template match pinned source. No filled env, loose reference fonts or models.",
+      "apkSignature": "Verified v2, one RSA2048 debug signer; certificate SHA256 aa1bac6b982f83b91fc46e1e8e83134b7c5dcb82cb43d2ea90cfa167f06d1ec8.",
+      "apkAlignment": "zipalign -c -P16 -v4 passes; both native ELF64 arm64 libraries have only16KB LOAD alignments.",
+      "androidManifest": "minSdk28/targetSdk35, sensorLandscape0x6."
+    },
+    "scope": "This independently inspected source7b661b5 package contains native asset preparation only. Subsequent indexed poses/Closeup calculation are separate source/live-test evidence, not functionality in these binaries. No native photo page/save, original-runtime comparison or physical-device acceptance."
+  },
   "profileEmotesBuildVerification": {
     "commit": "422aa73d87a559f8608d0020dde2e2fdd450faa2",
     "run": "https://github.com/BunProject/rsblox/actions/runs/46905628312",
