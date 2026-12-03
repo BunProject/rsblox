@@ -82,6 +82,14 @@ GET v4/avatar?selectionTypes=3 取得實際配置；使用者 Save 才 PATCH v4/
 
 隔離研究直接解碼 pinned Windows Player 的真實 R15 骨架，沿用未修改 upstream 的 dress／animation runtime／Rig solve；Studio-only locator 拒絕 Player layout 後沒有偽造安裝目錄，也未接受 blocky fallback。已將全部15個 body/head mesh引用與本人實際來源逐一比對，Hello 動作於0／0.5／1／1.5秒得到兩兩不同的解算姿態；15 Motor6D、5個實際配件、每次21個解算部件。這只是本機解碼／組裝／姿態前置，不是帶貼圖／蒙皮／臉部的照片預覽、相機／儲存、Windows登入、裝置或原版runtime端到端。研究 binary SHA256 `80ac61d9e630623fa6146749e6d75652dc2eca133d2a771c8c6934c3cd6ea380`；原始資料／模型及證據保持 ignored/private，詳見 AUTH-AVATAR。產品程式碼與 dist 仍為已核對的422aa73，未新增假可用入口，未操作 WebView。
 
+接續的隔離研究已沿用未修改 upstream `Game::sync_draws`／renderer／服裝合成／skin-FACS 輸出真正帶貼圖影像：唯讀下載58個實際參照資源（3,485,148 bytes），Hello 的四個時間點各輸出512×512 Vulkan／llvmpipe畫面；每張20個已載入帶貼圖網格、14個服裝合成、pending0，32,318–33,101色，兩兩相差114,618–142,795像素。不是只以 draw 呼叫或姿態 JSON 判定成功。
+
+原生 compositor 的 Studio-only 查找起初使14項持續 pending；後來取得真實官方 Studio version-7f4fdf0456f844a4 的 avatar／scripts套件，正規化 Windows ZIP反斜線並解出255個實際檔案。其 R15模板及三個 compositor mesh 與 pinned Player 逐 byte相同；未偽造 scripts資料夾或安裝標記。另以 pinned Player 真實 studs.dds 補上 renderer需要的資源路徑，消除缺檔警告，四張 Avatar圖雜湊不變。這是私有資源子集，不是已執行原版或 Studio 的證據。
+
+本人真實動態頭帶65骨骼／FACS；本機 JawDrop=0.8 改變5,424個 triangle corners中的3,006個。另做只顯示真實 Head的局部診斷（其餘本人部件明確設為透明），近拍改變7,555像素，reset同時精確恢復幾何與全圖。完整外觀僅12像素改變，未用這個微小差異冒充臉部驗證。這不證明 Hello臉部動畫、全部控制項、比例或原版相機正確。
+
+最後完整 saved Avatar 讀回相同；無帳號／照片儲存、QR建立、WebView操作或裝置測試。研究 binary SHA256 `57f5ec0055576627c547491b2997bfed681bd50dcf8f1a17a8fe3b8a6d324ff1`，render report `debca7f7e60cfe6b76cb92cb2b66f9f2f82940917842b9638ba33e0dff742fab`；私有影像／模型／URL不發佈。**尚未整合產品照片頁**，Closeup／FullBody、相機／frame、草稿／Back／帳號隔離與 accepted-only照片儲存仍須完成；產品 source／dist仍422aa73。
+
 ### 當前執行項目：社交列表與連續瀏覽
 
 - [x] 服務允許操作的 Connections／Followers／Following 數量可開啟對應列表；未知／禁止狀態保留真實數量或 `—`，但不提供點按。
