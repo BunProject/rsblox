@@ -64,6 +64,18 @@ Local 3D emote/animation playback, marketplace purchases and accessory-adjustmen
 
 `--avatar-user USER_ID` is an explicit, read-only **public avatar preview** for inspection/screenshots. It skips automatic saved-login restoration, does not use sample inventory as a real account, and cannot change that user's avatar.
 
+### Profile-photo protocol and native-rig investigation
+
+These are read-only research results, **not a shipped photo editor**. The current delivery remains source `422aa73` / CI `46905628312`.
+
+- Real `/v1/avatar/render` requests compared the same saved definition with three candidate placements: `avatarDefinition.thumbnailCustomizations`, `thumbnailConfig.thumbnailCustomization`, and `thumbnailConfig.camera` / `emoteAssetId`. With Hello and changed camera values, all four Completed 420×420 images were pixel-identical (SHA256 `24248c1391b52a456edc47e4c6f1cdf4ddaea41286f5b5790401379787e7c86a`). These placements do not establish functional photo/emote preview; this is not an endpoint-absence claim. The saved avatar definition was unchanged.
+- Fixed, authenticated read-only asset delivery resolved all 14 actual worn models. Observed locations used exact host `contentdelivery.roblox.com`, not only `*.rbxcdn.com`; these responses used HTTP gzip encoding. The private downloader enforced HTTPS443, no user info or redirects, and separate 16 MiB compressed/decoded limits without forwarding the session to the content host. This does not broaden the application's existing CDN allowlist.
+- Default delivery of the actual DynamicHead was a legacy SpecialMesh, **not** its R15 head. A fixed read-only POST `/v1/assets/batch` with `assetFormat:"avatar_meshpart_head"` supplied the actual MeshPart and FaceControls. A temporary ignored network probe checked the unchanged avatar before/after, then was removed from production source. The legacy package is not silently counted as a correct R15 head.
+- An isolated project reused the unchanged pinned upstream `Document::decode`, `avatar::dress`, native animation runtime and `Rig::{read,solve}` / `write_pose`. The pinned Windows client's authored R15 skeleton was decoded directly; no procedural fallback was accepted. The Studio-only `insert_character` locator rejected the Player archive's layout, so no empty Studio directory or fabricated installation marker was used to bypass that rejection.
+- On the real 14-asset appearance, all 15 resulting body/head mesh references were checked against the actual source packages, including the formatted dynamic head. The actual Hello animation (`3576686446` → `10714359093`) produced four pairwise-distinct solved poses at 0/0.5/1/1.5s, with 15 native Motor6Ds, five carried accessories and 21 solved parts per sample. This establishes local decoding/assembly/pose sampling, **not** textured/facial/skinned viewport rendering, camera controls, save acceptance, Windows/device or original-runtime parity.
+
+Ignored evidence is under `.rsblox/ui-checks/profile-preview/`: `photo-render-probe/verification.json`, `photo-head-probe.log`, `photo-own-rig-runtime-probe.log`, `photo-own-rig-provenance.sha256`, and `photo-rig-probe/{native-own-verification,native-own-animation-samples}.json`. The final isolated research executable SHA256 is `80ac61d9e630623fa6146749e6d75652dc2eca133d2a771c8c6934c3cd6ea380`; the actual appearance/asset responses and proprietary reference models remain private and uncommitted. No account configuration was saved; no WebView operation or device test was performed.
+
 ## API contracts
 
 The official Swagger JSON endpoints require a **trailing slash**:

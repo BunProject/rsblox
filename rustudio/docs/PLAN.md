@@ -76,6 +76,12 @@ GET v4/avatar?selectionTypes=3 取得實際配置；使用者 Save 才 PATCH v4/
 
 實際 Linux binary `ce850c5a9a6ade6ce74fafe3a62a4e168ab66e6408b6042fc11dbedbf5bf5bbe` 以實體滑鼠從本人 Profile 選單進入、移除／重讀／返回／重開保留，選擇擁有表情配置空格，另建立本機 body 草稿；重開後兩項皆未儲存，Discard emotes 只清除表情草稿，body 草稿仍在，再單獨 Discard body。寬版還原 `(520,380,1410,650)`、重讀保留 `(520,470,1410,650)`；700×600 捲動／選格／移除／Discard 還原 `(96,86,650,270)`，均逐像素核對，窄版範圍排除 hover 會改變的 scrollbar。前後完整 Avatar model／configurations 相同，退出0；未按 Save emotes／Apply／Redraw／照片 Save，未操作 WebView。兩種字型各145通過／15有意略過，Linux／Windows／Android Clippy、Linux雙binary及19項parser通過。實際存檔、表情 pose／動畫、原版 wheel／sheet、其他帳號及裝置仍待驗證；照片／背景與完整四頁目標未完成，422aa73的Windows／Android run46905628312已成功並獨立核對交付；dist已同步這組bytes，詳見profileEmotesBuildVerification。
 
+### Profile 照片：唯讀協定與本人原生骨架驗證（未接產品介面）
+
+實際 render 對照已否定三種候選相機／emote 欄位位置：baseline 與三組參數均 Completed／420×420，但 SHA256／像素全部相同，不能接成會動的預覽。已另唯讀下載本人14項真實外觀；服務給出 contentdelivery.roblox.com／HTTP gzip，維持 HTTPS443、無 user info／redirect／session 轉送及壓縮／解壓各16MiB限制。預設 DynamicHead delivery 只有舊 SpecialMesh，改用固定唯讀 assets/batch 的 avatar_meshpart_head 才取得實際 R15 MeshPart／FaceControls；前後 Avatar相同，未存帳號設定。
+
+隔離研究直接解碼 pinned Windows Player 的真實 R15 骨架，沿用未修改 upstream 的 dress／animation runtime／Rig solve；Studio-only locator 拒絕 Player layout 後沒有偽造安裝目錄，也未接受 blocky fallback。已將全部15個 body/head mesh引用與本人實際來源逐一比對，Hello 動作於0／0.5／1／1.5秒得到兩兩不同的解算姿態；15 Motor6D、5個實際配件、每次21個解算部件。這只是本機解碼／組裝／姿態前置，不是帶貼圖／蒙皮／臉部的照片預覽、相機／儲存、Windows登入、裝置或原版runtime端到端。研究 binary SHA256 `80ac61d9e630623fa6146749e6d75652dc2eca133d2a771c8c6934c3cd6ea380`；原始資料／模型及證據保持 ignored/private，詳見 AUTH-AVATAR。產品程式碼與 dist 仍為已核對的422aa73，未新增假可用入口，未操作 WebView。
+
 ### 當前執行項目：社交列表與連續瀏覽
 
 - [x] 服務允許操作的 Connections／Followers／Following 數量可開啟對應列表；未知／禁止狀態保留真實數量或 `—`，但不提供點按。
