@@ -26,7 +26,11 @@ pub(crate) fn session_value(input: &str) -> Result<&str, String> {
 
 /// Run the explicit, read-only local account command. Never stores the session.
 pub fn run(args: impl Iterator<Item = String>) -> Result<(), String> {
-    enum Command { Check, AvatarPreview, Get(String), Profile { user: Option<NonZeroU64>, essential: bool } }
+    enum Command {
+        Check, AvatarPreview, Get(String), Profile { user: Option<NonZeroU64>, essential: bool },
+        #[cfg(not(target_os = "android"))]
+        PhotoAvatar(Option<NonZeroU64>),
+    }
     let mut args = args.peekable();
     let path = match args.peek().map(String::as_str) {
         Some("--env-file") => {
@@ -38,11 +42,14 @@ pub fn run(args: impl Iterator<Item = String>) -> Result<(), String> {
     let action = args.next().unwrap_or_else(|| "check".into());
     let command = match action.as_str() {
         "--help" | "-h" => {
-            println!("Usage: rsblox-account [--env-file FILE] [check | avatar-preview | get HTTPS_URL | profile [USER_ID] | profile-details [USER_ID]]\n\nReads a literal RSBLOX_ROBLOSECURITY assignment from .env, validates the account with Roblox, then prints JSON. Profile and avatar-preview commands are read-only POST queries; no account mutations or keyring storage are performed.");
+            println!("Usage: rsblox-account [--env-file FILE] [check | avatar-preview | photo-avatar [EMOTE_ID] | get HTTPS_URL | profile [USER_ID] | profile-details [USER_ID]]\n\nReads a literal RSBLOX_ROBLOSECURITY assignment from .env, validates the account with Roblox, then prints JSON. Profile and avatar-preview commands are read-only POST queries. Desktop photo-avatar prepares native avatar resources and optionally reads an equipped emote animation. No account mutations or keyring storage are performed.");
             return Ok(());
         }
         "check" => Command::Check,
         "avatar-preview" => Command::AvatarPreview,
+        #[cfg(not(target_os = "android"))]
+        "photo-avatar" => Command::PhotoAvatar(args.next().map(|value| value.parse()).transpose()
+            .map_err(|_| "Expected a positive numeric emote asset ID.")?),
         "get" => Command::Get(args.next().ok_or("Missing Roblox HTTPS URL.")?),
         "profile" | "profile-details" => Command::Profile {
             user: args.next().map(|value| value.parse()).transpose()
@@ -60,6 +67,21 @@ pub fn run(args: impl Iterator<Item = String>) -> Result<(), String> {
             serde_json::json!({
                 "threeDimensional": session.post("https://avatar.roblox.com/v1/avatar/render", &avatar.render_body("3d"))?,
                 "twoDimensional": session.post("https://avatar.roblox.com/v1/avatar/render", &avatar.render_body("2d"))?,
+            })
+        }
+        #[cfg(not(target_os = "android"))]
+        Command::PhotoAvatar(emote) => {
+            let prepared = crate::avatar_photo_assets::prepare(&session)?;
+            let animation = emote.map(|id| {
+                if !prepared.emotes.iter().any(|emote| emote.asset_id == id.get()) { return Err("Choose an equipped emote for this avatar.".to_string()); }
+                crate::avatar_photo_assets::animation(&session, id.get())
+            }).transpose()?;
+            serde_json::json!({
+                "modelInstances":prepared.doc.dom.descendants_of(prepared.model).count(),
+                "nativeJoints":rustudio_engine::rig::Rig::read(&prepared.doc, prepared.model).joints.len(),
+                "equippedEmotes":prepared.emotes.len(),
+                "animationInstances":animation.as_ref().map(|clip| clip.descendants().count()),
+                "accountWrites":false,
             })
         }
         Command::Get(url) => session.get::<serde_json::Value>(&url)?,
@@ -95,7 +117,7 @@ mod tests {
         ] {
             assert!(!session_value(input).unwrap_err().contains("PRIVATE_TEST_VALUE"));
         }
-        for args in [vec!["PRIVATE_TEST_VALUE"], vec!["check", "PRIVATE_TEST_VALUE"], vec!["avatar-preview", "PRIVATE_TEST_VALUE"], vec!["profile", "PRIVATE_TEST_VALUE"]] {
+        for args in [vec!["PRIVATE_TEST_VALUE"], vec!["check", "PRIVATE_TEST_VALUE"], vec!["avatar-preview", "PRIVATE_TEST_VALUE"], vec!["profile", "PRIVATE_TEST_VALUE"], vec!["photo-avatar", "PRIVATE_TEST_VALUE"]] {
             assert!(!run(args.into_iter().map(str::to_owned)).unwrap_err().contains("PRIVATE_TEST_VALUE"));
         }
     }

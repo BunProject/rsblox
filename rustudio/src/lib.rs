@@ -4,6 +4,8 @@ mod account;
 pub mod account_tool;
 mod avatar_api;
 mod avatar_ui;
+#[cfg(not(target_os = "android"))]
+mod avatar_photo_assets;
 mod catalog;
 mod assets;
 mod connections_api;

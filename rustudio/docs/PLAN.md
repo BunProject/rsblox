@@ -80,7 +80,7 @@ GET v4/avatar?selectionTypes=3 取得實際配置；使用者 Save 才 PATCH v4/
 
 實際 render 對照已否定三種候選相機／emote 欄位位置：baseline 與三組參數均 Completed／420×420，但 SHA256／像素全部相同，不能接成會動的預覽。已另唯讀下載本人14項真實外觀；服務給出 contentdelivery.roblox.com／HTTP gzip，維持 HTTPS443、無 user info／redirect／session 轉送及壓縮／解壓各16MiB限制。預設 DynamicHead delivery 只有舊 SpecialMesh，改用固定唯讀 assets/batch 的 avatar_meshpart_head 才取得實際 R15 MeshPart／FaceControls；前後 Avatar相同，未存帳號設定。
 
-隔離研究直接解碼 pinned Windows Player 的真實 R15 骨架，沿用未修改 upstream 的 dress／animation runtime／Rig solve；Studio-only locator 拒絕 Player layout 後沒有偽造安裝目錄，也未接受 blocky fallback。已將全部15個 body/head mesh引用與本人實際來源逐一比對，Hello 動作於0／0.5／1／1.5秒得到兩兩不同的解算姿態；15 Motor6D、5個實際配件、每次21個解算部件。這只是本機解碼／組裝／姿態前置，不是帶貼圖／蒙皮／臉部的照片預覽、相機／儲存、Windows登入、裝置或原版runtime端到端。研究 binary SHA256 `80ac61d9e630623fa6146749e6d75652dc2eca133d2a771c8c6934c3cd6ea380`；原始資料／模型及證據保持 ignored/private，詳見 AUTH-AVATAR。產品程式碼與 dist 仍為已核對的422aa73，未新增假可用入口，未操作 WebView。
+隔離研究直接解碼 pinned Windows Player 的真實 R15 骨架，沿用未修改 upstream 的 dress／animation runtime／Rig solve；Studio-only locator 拒絕 Player layout 後沒有偽造安裝目錄，也未接受 blocky fallback。已將全部15個 body/head mesh引用與本人實際來源逐一比對，Hello 動作於0／0.5／1／1.5秒得到兩兩不同的解算姿態；15 Motor6D、5個實際配件、每次21個解算部件。這只是本機解碼／組裝／姿態前置，不是帶貼圖／蒙皮／臉部的照片預覽、相機／儲存、Windows登入、裝置或原版runtime端到端。研究 binary SHA256 `80ac61d9e630623fa6146749e6d75652dc2eca133d2a771c8c6934c3cd6ea380`；原始資料／模型及證據保持 ignored/private，詳見 AUTH-AVATAR。當時產品程式碼與 dist 仍為已核對的422aa73，未新增假可用入口，未操作 WebView。
 
 接續的隔離研究已沿用未修改 upstream `Game::sync_draws`／renderer／服裝合成／skin-FACS 輸出真正帶貼圖影像：唯讀下載58個實際參照資源（3,485,148 bytes），Hello 的四個時間點各輸出512×512 Vulkan／llvmpipe畫面；每張20個已載入帶貼圖網格、14個服裝合成、pending0，32,318–33,101色，兩兩相差114,618–142,795像素。不是只以 draw 呼叫或姿態 JSON 判定成功。
 
@@ -88,7 +88,13 @@ GET v4/avatar?selectionTypes=3 取得實際配置；使用者 Save 才 PATCH v4/
 
 本人真實動態頭帶65骨骼／FACS；本機 JawDrop=0.8 改變5,424個 triangle corners中的3,006個。另做只顯示真實 Head的局部診斷（其餘本人部件明確設為透明），近拍改變7,555像素，reset同時精確恢復幾何與全圖。完整外觀僅12像素改變，未用這個微小差異冒充臉部驗證。這不證明 Hello臉部動畫、全部控制項、比例或原版相機正確。
 
-最後完整 saved Avatar 讀回相同；無帳號／照片儲存、QR建立、WebView操作或裝置測試。研究 binary SHA256 `57f5ec0055576627c547491b2997bfed681bd50dcf8f1a17a8fe3b8a6d324ff1`，render report `debca7f7e60cfe6b76cb92cb2b66f9f2f82940917842b9638ba33e0dff742fab`；私有影像／模型／URL不發佈。**尚未整合產品照片頁**，Closeup／FullBody、相機／frame、草稿／Back／帳號隔離與 accepted-only照片儲存仍須完成；產品 source／dist仍422aa73。
+最後完整 saved Avatar 讀回相同；無帳號／照片儲存、QR建立、WebView操作或裝置測試。研究 binary SHA256 `57f5ec0055576627c547491b2997bfed681bd50dcf8f1a17a8fe3b8a6d324ff1`，render report `debca7f7e60cfe6b76cb92cb2b66f9f2f82940917842b9638ba33e0dff742fab`；私有影像／模型／URL不發佈。**尚未整合產品照片頁**，Closeup／FullBody、相機／frame、草稿／Back／帳號隔離與 accepted-only照片儲存仍須完成；當時產品 source／dist仍422aa73。
+
+### Profile 照片：產品端原生資源載入（照片介面仍未接上）
+
+已將真實外觀／R15動態頭／模型清除可執行 scripts／原生 dress／mesh、texture、衣物參照與版本化 cache接入產品 `avatar_photo_assets.rs`；桌面唯讀 `photo-avatar [EMOTE_ID]` 可準備本人外觀並讀取已裝備表情的實際動畫，只輸出節點／關節數，不冒充照片預覽。缺少資源時由官方版本服務取得真實 avatar與PlayerScripts子集，在自動清理的 staging解壓、驗證後才移入安裝位置；不偽造資料夾。CDN傳輸不轉送 session，共用匿名連線池；保留 HTTPS443／來源／容量限制，補實際 ZIP Windows路徑及 scripts清除回歸。
+
+最終產品 binary 在全新隔離HOME、無資源覆寫／明確缺失API dump下，於4.89秒成功安裝255個真實檔案、組裝本人219個節點／15個 native joints並讀出1,188個動畫節點，退出0且staging已清除；完整 saved Avatar與env皆未變。早期兩次傳輸失敗仍保留，不當成功。兩字型各147通過／15有意略過、Linux／Windows all-target與Android API28 Clippy、雙binary及19 parser通過；Windows交叉編譯已換實際Clang19.1.1通過，未修改upstream或繞過MSVC STL版本檢查。這不是產品viewport／pose／相機／儲存證據，先前真正帶貼圖／FACS影像仍屬隔離研究；照片主頁／草稿／Back／帳號隔離與accepted-only存圖繼續進行，四頁整體目標未完成。dist暫維持已獨立核對的422aa73，待新CI套件完成後再核對替換。
 
 ### 當前執行項目：社交列表與連續瀏覽
 

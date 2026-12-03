@@ -17,6 +17,10 @@ pub(crate) fn event(component: &str, message: &str) {
 
 pub(crate) fn endpoint(address: &str) -> String {
     let Ok(url) = url::Url::parse(address) else { return "invalid-url".into() };
+    if let Some(host) = url.host_str()
+        && (host.ends_with(".rbxcdn.com") || host == "contentdelivery.roblox.com") {
+        return format!("{host}/<resource>");
+    }
     for prefix in ["/games-autocomplete/v1/get-suggestion/", "/games-autocomplete/v2/get-suggestion/"] {
         if url.host_str() == Some("apis.roblox.com") && url.path().starts_with(prefix) {
             return format!("apis.roblox.com{prefix}<query>");
@@ -152,11 +156,18 @@ mod tests {
             http("GET", &address, 200, std::time::Duration::ZERO);
             assert_eq!(endpoint(&address), format!("apis.roblox.com/games-autocomplete/{version}/get-suggestion/<query>"));
         }
+        for address in [
+            "https://contentdelivery.roblox.com/PRIVATE_SIGNED_LOCATION?signature=SIGNED_QUERY_SECRET",
+            "https://t1.rbxcdn.com/PRIVATE_SIGNED_LOCATION?signature=SIGNED_QUERY_SECRET",
+        ] {
+            http("GET", address, 200, std::time::Duration::ZERO);
+            assert!(endpoint(address).ends_with("/<resource>"));
+        }
         let file = std::env::temp_dir().join(format!("rsblox-export-test-{}.txt", std::process::id()));
         save(&file).unwrap();
         let log = std::fs::read_to_string(&file).unwrap();
         assert!(log.contains("users.roblox.com/v1/users/<id>"));
-        for secret in ["PRIVATE_RESPONSE_SECRET", "COOKIE_SECRET", "QUERY_SECRET", "PRIVATE_MAP_KEY", "PRIVATE_MAP_VALUE", "SEARCH_PREFIX_SECRET"] { assert!(!log.contains(secret)); }
+        for secret in ["PRIVATE_RESPONSE_SECRET", "COOKIE_SECRET", "QUERY_SECRET", "PRIVATE_MAP_KEY", "PRIVATE_MAP_VALUE", "SEARCH_PREFIX_SECRET", "PRIVATE_SIGNED_LOCATION", "SIGNED_QUERY_SECRET"] { assert!(!log.contains(secret)); }
         std::fs::remove_file(file).unwrap();
     }
 }

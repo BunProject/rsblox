@@ -32,6 +32,12 @@ qrcodegen = "1.8"
 eframe = { version = "0.36", default-features = false, features = ["accesskit", "wayland", "x11"] }
 rfd = { version = "0.15", default-features = false, features = ["xdg-portal", "async-std"] }
 wry = "0.58.2"
+rustudio-core = { path = "upstream/crates/rustudio-core" }
+rustudio-engine = { path = "upstream/crates/rustudio-engine" }
+rbx_dom_weak = "4"
+rbx_binary = "3"
+zip = { version = "8", default-features = false, features = ["deflate"] }
+tempfile = "3"
 
 [target.'cfg(target_os = "linux")'.dependencies]
 gtk = "0.19"
@@ -61,3 +67,15 @@ debug = 0
 [profile.release]
 strip = true
 lto = "thin"
+
+[patch.crates-io]
+rbx_dom_weak = { path = "upstream/vendor/rbx_dom_weak" }
+luau0-src = { path = "upstream/vendor/luau0-src" }
+mlua-sys = { path = "upstream/vendor/mlua-sys" }
+mlua = { path = "upstream/vendor/mlua" }
+parry3d = { path = "upstream/vendor/parry3d" }
+rapier3d = { path = "upstream/vendor/rapier3d" }
+egui = { path = "upstream/vendor/egui" }
+egui-wgpu = { path = "upstream/vendor/egui-wgpu" }
+epaint = { path = "upstream/vendor/epaint" }
+egui_dock = { path = "upstream/vendor/egui_dock" }
