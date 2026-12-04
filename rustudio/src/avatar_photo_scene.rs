@@ -59,7 +59,7 @@ impl Scene {
             if matches!(instance.class.as_str(), "Motor6D" | "AnimationConstraint" | "Bone") {
                 return vec![(instance.referent(), ustr("Transform"), Variant::CFrame(rbx_dom_weak::types::CFrame::identity()))];
             }
-            if instance.class != "FaceControls" { return Vec::new(); }
+            if instance.class != "FaceControls" || !self.avatar.r15 { return Vec::new(); }
             instance.properties.iter().filter_map(|(name, value)| match value {
                 Variant::Float32(_) => Some((instance.referent(), *name, Variant::Float32(0.0))),
                 Variant::Float64(_) => Some((instance.referent(), *name, Variant::Float64(0.0))),
@@ -69,7 +69,7 @@ impl Scene {
         for (part, property, value) in resets { self.avatar.doc.set_prop_live(part, property, value); }
         let mut transforms = HashMap::new();
         let mut facial_controls = 0;
-        if let Some(animation) = animation {
+        if let Some(animation) = animation.filter(|_| self.avatar.r15) {
             for (parent, name, transform) in &animation.joints {
                 let parent = child_named(&self.avatar.doc.dom, self.avatar.model, parent);
                 let part = child_named(&self.avatar.doc.dom, self.avatar.model, name);
@@ -185,7 +185,7 @@ pub(crate) mod tests {
             .with_child(InstanceBuilder::new("MeshPart").with_name("Handle")
                 .with_property("Size", Vector3::new(100.0, 100.0, 100.0))
                 .with_child(InstanceBuilder::new("Attachment").with_name("BodyBackAttachment"))));
-        Scene::new(Prepared { doc, model, emotes: Vec::new() }).unwrap()
+        Scene::new(Prepared { doc, model, emotes: Vec::new(), r15: true }).unwrap()
     }
 
     #[test]
@@ -210,6 +210,28 @@ pub(crate) mod tests {
         assert_eq!((reset.joint_transforms, reset.facial_controls), (0, 0));
         assert_eq!(frame(&scene.avatar.doc, scene.head), neutral);
         assert_eq!(scene.avatar.doc.prop(controls, "JawDrop"), Some(Variant::Float32(0.0)));
+    }
+
+    #[test]
+    fn r6_photo_preserves_neutral_rig_and_authored_face_instead_of_applying_r15_emotes() {
+        let mut scene = scene();
+        scene.avatar.r15 = false;
+        let neutral = frame(&scene.avatar.doc, scene.head);
+        let controls = child_named(&scene.avatar.doc.dom, scene.head, "FaceControls").unwrap();
+        scene.avatar.doc.set_prop_live(controls, ustr("JawDrop"), Variant::Float32(0.25));
+        let animation = Animation {
+            dom: WeakDom::new(InstanceBuilder::new("KeyframeSequence")), frame_index: 1, time: 0.0,
+            joints: vec![("HumanoidRootPart".into(), "Head".into(), Xform {
+                pos: Vec3::new(0.2, 0.1, 0.0), rot: Mat3::from_rotation_z(0.4),
+            })],
+            controls: vec![("Head".into(), "FaceControls".into(), "JawDrop".into(), 0.8)],
+        };
+        let stats = scene.pose(Some(&animation));
+        assert_eq!((stats.joint_transforms, stats.facial_controls), (0, 0));
+        assert_eq!(frame(&scene.avatar.doc, scene.head), neutral);
+        assert_eq!(scene.avatar.doc.prop(controls, "JawDrop"), Some(Variant::Float32(0.25)));
+        scene.pose(None);
+        assert_eq!(scene.avatar.doc.prop(controls, "JawDrop"), Some(Variant::Float32(0.25)));
     }
 
     #[test]

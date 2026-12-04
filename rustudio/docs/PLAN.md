@@ -104,9 +104,11 @@ Closeup 計算已依原版 #46493／#46495／#46497與 Thumbnailing Camera／CFr
 
 ### Profile 照片：原生編輯頁與草稿導覽（真實存檔仍待驗證）
 
-桌面 Edit Profile Picture 已接實際 native rig／材質／衣物／skin、原版 authored thumbnail pose、擁有表情的圖片／分頁／重試、圓形 Closeup、二次曲線縮放、旋轉與獨立照片草稿。儲存只送 Closeup／FullBody 兩項 UpdateThumbnailCustomizations，必須 accepted 且 fresh readback 相符才更新 baseline／刷新 Profile；驗證失敗保留草稿並鎖定 Save 至 Reload。原版 staged emote／camera、frame／背景、各 rig／動畫／政策與實際 accepted save 尚未完成；不把這次頁面接線勾成完整 Profile。
+桌面 Edit Profile Picture 已接實際 native rig／材質／衣物／skin、原版 authored thumbnail pose、擁有表情的圖片／分頁／重試、圓形 Closeup、二次曲線縮放、旋轉與獨立照片草稿。儲存只送 Closeup／FullBody 兩項 UpdateThumbnailCustomizations，必須 accepted 且 fresh readback 相符才更新 baseline／刷新 Profile；驗證失敗保留草稿並鎖定 Save 至 Reload。原版 activeView／title-back 與 legacy 入口變體、frame／背景、各 rig／動畫／政策與實際 accepted save 尚未完成；不把這次頁面接線勾成完整 Profile。
 
 實際 Linux 以四個擁有表情、15px→45度拖曳、滾輪／Reset／Reload、700×1000直向／700×600橫向與控制區捲動、Keep editing／Discard 返回驗證。Reset 取景區逐像素一致；Reload 保留鏡頭／pose，但有68像素差異，不宣稱完全相同。另先重現第二次 Escape 無法關閉確認框，回歸先失敗再修正，修正版 native 已確認關閉且草稿不變。兩輪退出0，完整 Avatar、v4 configuration、thumbnail customizations、binary／source 與600權限env前後皆相同；使用隔離HOME、無資源覆寫、明確缺失API dump。最新返回流程 binary為129a1f89…，私有 verification 保留各 source hash。兩字型各161項／15有意略過，其中10項照片控制器／輸入測試；沒有按照片Save／PATCH、操作WebView或驗證實機。已核對的 dist 仍為7b661b5前置資源包，不包含新照片編輯頁。
+
+後續原版核對：bundled21 的 #46653／#46729／#46996 表明新 EditProfileImage 依 FFlagEditProfileFramesEnabled／mode 使用 emotes、combined、frames 與 title-back；不能把 legacy ProfilePictureEditorEmotes／Camera 當唯一必要兩步。Thumbnailing3545 的 #70／#73 則只對 R15 清臉／載入表情。照片準備現在保留原有 rig 類型，R6 不套用 R15 joint／face channel、不下載無用表情；Default 選擇同步排入既有控制器，不額外開背景執行緒。R6 通道回歸先以實際1／1對預期0／0失敗，修正後兩字型各163項／15略過、17項照片相關測試、三平台 Clippy／Linux與Windows雙binary／19項parser皆通過。新 Linux R15 native 輪次確認 Hello 有87,553變動像素、Default 返回僅22像素各通道最大差1（不宣稱逐像素一致）、15px→45度、第二次Escape保留草稿與Discard返回；退出0，完整帳號設定與env未變。這不是實際 R6 帳號、R15升級提示、mood／tool／CurveAnimation、實際Save或原版完整入口的驗收。
 
 
 ### 當前執行項目：社交列表與連續瀏覽

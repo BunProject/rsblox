@@ -240,9 +240,14 @@ impl Photo {
         self.posing = true;
         self.error = None;
         self.saved_notice = false;
+        if id == 0 || !self.scene.as_ref().unwrap().avatar.r15 {
+            let _ = self.tx.send((self.revision, Event::Animation(id, Ok(None))));
+            ctx.request_repaint();
+            return;
+        }
         let (session, tx, revision, ctx) = (self.session.clone(), self.tx.clone(), self.revision, ctx.clone());
         std::thread::spawn(move || {
-            let animation = match id { 0 => Ok(None), id => avatar_photo_assets::animation(&session, id).map(Some) };
+            let animation = avatar_photo_assets::animation(&session, id).map(Some);
             let _ = tx.send((revision, Event::Animation(id, animation)));
             ctx.request_repaint();
         });
@@ -845,6 +850,29 @@ mod tests {
         assert!(editor.error.is_none());
         assert!(editor.take_saved_notice());
         assert!(!editor.take_saved_notice());
+    }
+
+    #[test]
+    fn r6_and_default_pose_selection_complete_without_an_animation_request() {
+        let ctx = egui::Context::default();
+        let mut editor = photo();
+        let mut scene = crate::avatar_photo_scene::tests::scene();
+        scene.avatar.r15 = false;
+        editor.scene = Some(Box::new(scene));
+        editor.choose_emote(&ctx, 3576686446);
+        editor.poll(&ctx);
+        assert!(!editor.posing);
+        assert!(editor.error.is_none());
+        assert_eq!((editor.preview_emote, editor.draft.emote), (3576686446, 3576686446));
+        assert!(editor.dirty());
+        assert_eq!(editor.baseline.emote, 0);
+        editor.scene.as_mut().unwrap().avatar.r15 = true;
+        editor.choose_emote(&ctx, 0);
+        editor.poll(&ctx);
+        assert!(!editor.posing);
+        assert!(editor.error.is_none());
+        assert_eq!((editor.preview_emote, editor.draft.emote), (0, 0));
+        assert!(!editor.dirty());
     }
 
     #[test]

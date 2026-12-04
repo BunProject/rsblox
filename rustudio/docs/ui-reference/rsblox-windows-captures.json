@@ -2022,6 +2022,7 @@
   },
   "profilePhotoViewportVerification": {
     "baseCommit": "b9e4b32d184ab3768c7a169208bf7ab576a0a19d",
+    "verifiedSourceCommit": "c13a6f55ed80516c3ae3946984b9c7704d118f1a",
     "scope": "Desktop native photo-editor increment, not completion of Profile or the full Profile/details/Connections/Avatar objective. No live photo Save/PATCH or original Windows runtime parity acceptance.",
     "sourceFilesSha256": {
       "Cargo.toml": "64222b55c319d69df562bb1498be085de2248b6f431f679e5ea79541e07b4e35",
@@ -2079,8 +2080,40 @@
       "libraryLogSha256": "592dc2283c09eb0bf4f32de5eae8c40f16db3f050a5fa87ed5c6a9e3cecef20c",
       "fallbackLogSha256": "f04eccc72d2d5d79054abd5a8064f8b7ab174e580ac5084c26201c3555b9c56c"
     },
-    "unverified": ["live accepted photo saving/readback/Profile thumbnail refresh", "original staged emote/camera navigation", "frames/background", "remaining rig/animation/policy variants", "physical touch/trackpad", "authenticated Windows/device/two-account behavior", "full four-page objective"],
+    "unverified": ["live accepted photo saving/readback/Profile thumbnail refresh", "original activeView/title-back and legacy entry variants", "frames/background", "remaining rig/animation/policy variants", "physical touch/trackpad", "authenticated Windows/device/two-account behavior", "full four-page objective"],
     "webViewOperationsTested": false,
     "auditedDistStillPreparationOnly": "7b661b58d45d7686ee3de981028b393a8efdc3dd / CI47114532771"
+  },
+  "profilePhotoRigFollowupVerification": {
+    "baseCommit": "c13a6f55ed80516c3ae3946984b9c7704d118f1a",
+    "sourceFilesSha256": {
+      "src/avatar_photo.rs": "da0df7ca49ac035d1004a30bc672e46e9d597468483f6faf8b1b0537c3459e00",
+      "src/avatar_photo_assets.rs": "c206f52b3d5755bf1a03b38c37ff1750d010b5a80739f34e973390aa2ae13fd5",
+      "src/avatar_photo_scene.rs": "e4c66447a9830f21975a64a1c4fb4fdbb9c263deb02cb6dd83f7f9bfca16a0fc"
+    },
+    "originalRigSource": "Thumbnailing module3545 SHA256 5e2590151a69c1912fdb2292f6c87f34031f03f5dfabd04a23912d89fd4aa2c1; #70 clears the face only for R15, #73 loads R15 keyframes only for an R15 Humanoid.",
+    "originalNavigationSource": "Bundled21 SHA256 c3633785fe246d12352234cf8962fe62b483b6b59e4e12cce6803d641cbd8e34; #46653/#46654/#46729/#46996 distinguish flag/mode-dependent emotes/combined/frames and title-back from legacy Emotes/Camera routes. No mandatory two-step flow is inferred.",
+    "r6Regression": "Failed before fix: joint/facial channel counts were1/1, expected0/0. Fixed unit test retains neutral geometry/authored facial values; controller test skips animation requests for R6/default. Not live R6-account acceptance.",
+    "libraryPassedEachFontMode": 163,
+    "libraryIgnored": 15,
+    "photoRelatedTestsPassed": 17,
+    "platformGates": "Linux/Windows all-target Clippy, Linux/Windows both binaries, Android arm64/API28 library Clippy and19 parser tests passed.",
+    "nativeR15Followup": {
+      "binarySha256": "ef82c553e63ff3468db32341d78cf9840dab2ea8f6445a4654f72d46b845a23f",
+      "privateVerificationSha256": "abfd1991ebf38ac9668bb088e6574830c069c0ecbb7a5d25841ecd5c837ef404",
+      "exitCode": 0,
+      "crop": [102, 72, 474, 446],
+      "helloChangedPixels": 87553,
+      "defaultRestorationChangedPixels": 22,
+      "defaultRestorationMaxChannelDifference": 1,
+      "defaultRestorationPixelIdentical": false,
+      "operations": ["owned Hello pose", "Default restores baseline and disables Save", "15px drag gives45degrees", "second Escape dismisses confirmation and retains draft", "Discard returns to Edit Profile"],
+      "avatarConfigurationCustomizationsEnvUnchanged": true,
+      "recordedNineSourceFilesAndBinaryUnchanged": true,
+      "sessionEnvMode600": true,
+      "isolatedHomeNoResourceOverridesApiDumpExplicitlyMissing": true
+    },
+    "unverified": ["live R6 accounts", "R15 upgrade prompts", "remaining original entry/flag/frame/mood/tool/curve variants", "live accepted saving", "authenticated Windows/device/two-account behavior", "full four-page objective"],
+    "webViewOperationsTested": false
   }
 }

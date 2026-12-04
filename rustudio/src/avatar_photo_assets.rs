@@ -16,6 +16,7 @@ pub(super) struct Prepared {
     pub doc: Document,
     pub model: rbx_dom_weak::types::Ref,
     pub emotes: Vec<crate::avatar_api::Emote>,
+    pub r15: bool,
 }
 
 pub(super) struct Animation {
@@ -301,7 +302,7 @@ pub(super) fn prepare(session: &RobloxSession) -> Result<Prepared> {
         std::fs::create_dir_all(path.parent().unwrap()).map_err(|_| "Could not create the avatar resource cache.")?;
         std::fs::write(path, bytes).map_err(|_| "Could not cache the avatar resource.")?;
     }
-    Ok(Prepared { doc, model, emotes: crate::avatar_api::emotes(session)? })
+    Ok(Prepared { doc, model, emotes: crate::avatar_api::emotes(session)?, r15: look.r15 })
 }
 
 pub(super) fn animation(session: &RobloxSession, id: u64) -> Result<Animation> {
