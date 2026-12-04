@@ -8,6 +8,8 @@ mod avatar_ui;
 mod avatar_photo_assets;
 #[cfg(not(target_os = "android"))]
 mod avatar_photo_scene;
+#[cfg(not(target_os = "android"))]
+mod avatar_photo;
 mod catalog;
 mod assets;
 mod connections_api;
@@ -65,6 +67,8 @@ enum Page {
     Connections,
     Profile,
     ProfileQr,
+    #[cfg(not(target_os = "android"))]
+    ProfilePhoto,
     PublicAvatar,
     Experience,
     More,
@@ -108,6 +112,8 @@ pub struct ClientApp {
     connections: connections::Connections,
     profile: profile::Profile,
     profile_qr: Option<profile_qr::ProfileQr>,
+    #[cfg(not(target_os = "android"))]
+    profile_photo: Option<avatar_photo::Photo>,
     public_avatar: avatar_ui::AvatarEditor,
     profile_return: Page,
     profile_history: Vec<profile::Profile>,
@@ -170,6 +176,8 @@ impl ClientApp {
             connections: connections::Connections::new(options.offline),
             profile: profile::Profile::new(options.offline), profile_return: Page::Home,
             profile_qr: None,
+            #[cfg(not(target_os = "android"))]
+            profile_photo: None,
             profile_history: Vec::new(),
             profile_excursions: Vec::new(),
             public_avatar: avatar_ui::AvatarEditor::new(options.offline),
@@ -372,6 +380,8 @@ impl ClientApp {
     }
 
     fn go(&mut self, page: Page) {
+        #[cfg(not(target_os = "android"))]
+        if page != Page::ProfilePhoto { self.profile_photo = None; }
         if page != Page::ProfileQr { self.profile_qr = None; }
         match page {
             Page::Profile | Page::Avatar | Page::PublicAvatar | Page::ProfileQr => {},
@@ -420,6 +430,17 @@ impl ClientApp {
         self.details.poll(&ctx);
         self.more.sync_session(self.account.session.clone());
         self.more.poll();
+        #[cfg(not(target_os = "android"))]
+        if let Some(photo) = &mut self.profile_photo
+            && !photo.same_session(self.account.session.as_ref()) {
+            self.profile_photo = None;
+            if self.page == Page::ProfilePhoto { self.page = Page::Profile; }
+        }
+        #[cfg(not(target_os = "android"))]
+        if let Some(photo) = &mut self.profile_photo {
+            photo.poll(&ctx);
+            if photo.take_saved_notice() { self.profile.refresh_photo(&ctx); }
+        }
         if let Some(qr) = &mut self.profile_qr {
             qr.sync_session(self.account.session.clone());
             qr.poll(&ctx);
@@ -439,6 +460,10 @@ impl ClientApp {
                     Page::Profile => self.back_profile(),
                     Page::PublicAvatar => self.page = Page::Profile,
                     Page::ProfileQr => self.go(Page::Profile),
+                    #[cfg(not(target_os = "android"))]
+                    Page::ProfilePhoto => {
+                        if self.profile_photo.as_mut().unwrap().back() { self.go(Page::Profile); }
+                    }
                     Page::Avatar if self.avatar_from_profile => self.go(Page::Profile),
                     Page::About => self.go(Page::More),
                     Page::SafetySupport => self.go(Page::More),
@@ -476,8 +501,15 @@ impl ClientApp {
             self.page = Page::All;
         }
         egui::CentralPanel::default()
-            .frame(egui::Frame::new().fill(style::colors(ui.ctx()).background).inner_margin(match self.page { Page::More | Page::About | Page::SafetySupport | Page::AppInformation | Page::Settings | Page::DevicePreferences => egui::Margin::ZERO, _ => egui::Margin::symmetric(32, 22) }))
+            .frame(egui::Frame::new().fill(style::colors(ui.ctx()).background).inner_margin(match self.page {
+                #[cfg(not(target_os = "android"))]
+                Page::ProfilePhoto => egui::Margin::ZERO,
+                Page::More | Page::About | Page::SafetySupport | Page::AppInformation | Page::Settings | Page::DevicePreferences => egui::Margin::ZERO,
+                _ => egui::Margin::symmetric(32, 22),
+            }))
             .show(ui, |ui| {
+                #[cfg(not(target_os = "android"))]
+                if self.page == Page::ProfilePhoto { self.content(ui); return; }
                 #[cfg(not(target_os = "android"))]
                 if matches!(self.page, Page::Report | Page::Username | Page::Inventory | Page::Favorites) {
                     if self.web_report.as_mut().unwrap().show(ui) { self.close_report(ui.ctx()); }
@@ -502,6 +534,8 @@ impl ClientApp {
     }
 
     fn navigation(&mut self, ui: &mut egui::Ui) {
+        #[cfg(not(target_os = "android"))]
+        if self.page == Page::ProfilePhoto { return; }
         egui::Panel::left("navigation").exact_size(64.0).resizable(false).show_separator_line(false)
             .frame(egui::Frame::new().fill(style::colors(ui.ctx()).background).inner_margin(egui::Margin::same(6)))
             .show(ui, |ui| {
@@ -563,6 +597,8 @@ impl ClientApp {
     }
 
     fn top_bar(&mut self, ui: &mut egui::Ui) {
+        #[cfg(not(target_os = "android"))]
+        if self.page == Page::ProfilePhoto { return; }
         egui::Panel::top("top-bar").exact_size(64.0).resizable(false).show_separator_line(false)
             .frame(egui::Frame::new().fill(style::colors(ui.ctx()).background).inner_margin(egui::Margin::symmetric(32, 12)))
             .show(ui, |ui| {
@@ -693,11 +729,21 @@ impl ClientApp {
             if self.profile_qr.as_mut().unwrap().show(ui, portrait) { self.account.open = true; }
             return;
         }
+        #[cfg(not(target_os = "android"))]
+        if self.page == Page::ProfilePhoto {
+            if self.profile_photo.as_mut().unwrap().show(ui) { self.go(Page::Profile); }
+            return;
+        }
         if self.page == Page::Profile {
             match self.profile.show(ui, self.account.session.as_ref()) {
                 Some(profile::Action::Back) => self.back_profile(),
                 Some(profile::Action::Profile(user)) => self.open_profile(ui.ctx(), user),
                 Some(profile::Action::Login) => self.account.open = true,
+                #[cfg(not(target_os = "android"))]
+                Some(profile::Action::EditPhoto) => {
+                    self.go(Page::ProfilePhoto);
+                    self.profile_photo = Some(avatar_photo::Photo::new(ui.ctx(), self.account.session.clone().unwrap()));
+                }
                 Some(profile::Action::QrCode) => {
                     self.go(Page::ProfileQr);
                     let mut qr = profile_qr::ProfileQr::default();
@@ -770,6 +816,8 @@ impl ClientApp {
             false => match self.page {
                 Page::Home => "Home", Page::Charts => "Charts",
                 Page::All => self.collection.as_ref().and_then(|id| self.feed().collections.iter().find(|collection| collection.id == *id)).map(|collection| collection.title.as_str()).unwrap_or("Experiences"),
+                #[cfg(not(target_os = "android"))]
+                Page::ProfilePhoto => "Edit Profile Picture",
                 #[cfg(not(target_os = "android"))]
                 Page::Report => "Report",
                 #[cfg(not(target_os = "android"))]
@@ -1059,6 +1107,9 @@ impl eframe::App for ClientApp {
     fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
         if self.page == Page::Avatar && let Some(state) = frame.wgpu_render_state() { self.avatar.viewer.install_gpu(state); }
         if self.page == Page::PublicAvatar && let Some(state) = frame.wgpu_render_state() { self.public_avatar.viewer.install_gpu(state); }
+        #[cfg(not(target_os = "android"))]
+        if self.page == Page::ProfilePhoto && let Some(state) = frame.wgpu_render_state()
+            && let Some(photo) = &mut self.profile_photo { photo.install_gpu(state); }
         self.render(ui);
         #[cfg(not(target_os = "android"))]
         if let Some(report) = &mut self.web_report {

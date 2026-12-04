@@ -157,11 +157,11 @@ fn frame(doc: &Document, part: Ref) -> Xform {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use rbx_dom_weak::{InstanceBuilder, types::{CFrame, Vector3}};
 
-    fn scene() -> Scene {
+    pub(crate) fn scene() -> Scene {
         let mut doc = Document::new_place();
         let model = doc.dom.insert(doc.workspace().unwrap(), InstanceBuilder::new("Model").with_name("Avatar"));
         let root = doc.dom.insert(model, InstanceBuilder::new("Part").with_name("HumanoidRootPart")

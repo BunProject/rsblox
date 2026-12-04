@@ -2019,5 +2019,68 @@
     },
     "scope": "Windows startup rendering and package checks only. No signed-in biography editor, authenticated write, Windows input, Android device flow or full parity. Does not include the later Display Name increment.",
     "visualReview": "Eight Profile/Followers PNGs inspected: fallback dark desktop loads real wearing metadata/art and experiences; the other five overview captures show catalog HTTP429/Retry items. Both Followers captures show login. No signed-in editor is present."
+  },
+  "profilePhotoViewportVerification": {
+    "baseCommit": "b9e4b32d184ab3768c7a169208bf7ab576a0a19d",
+    "scope": "Desktop native photo-editor increment, not completion of Profile or the full Profile/details/Connections/Avatar objective. No live photo Save/PATCH or original Windows runtime parity acceptance.",
+    "sourceFilesSha256": {
+      "Cargo.toml": "64222b55c319d69df562bb1498be085de2248b6f431f679e5ea79541e07b4e35",
+      "Cargo.lock": "3c77115099a879fb252b13a4efb1b30b387400ee16c93b5cc244639acdbf66f7",
+      "src/avatar_photo.rs": "03aa1f9811eac06f1a2f13498fd6171c1208b6e4d6aae28ed8bb834ec2c22012",
+      "src/avatar_photo_scene.rs": "5323087a9921c44e54232a450d07f42eb72716025ed1a0d227799c9bd0b07af5",
+      "src/avatar_api.rs": "6393450261cdac85ab4f1894a05d4979ea2d6665f44169433d7fb21a154fcabf",
+      "src/avatar_ui.rs": "62fb041fc41c64a2f92b0b969bf17fb13b5eea83e686222fb157b8d78ce32888",
+      "src/profile.rs": "4ce619f0f163f25a29661f68a458bdaa26f1d3d9a6b63e77f49f0911fec43872",
+      "src/lib.rs": "f4cd6f49d7cc4deaf1087a312bab2f55911472548d03db897339ff7b8127cbe8"
+    },
+    "originalSource": {
+      "bundle": "CorePackages/LuauForgeChunks/bundled module21",
+      "sha256": "c3633785fe246d12352234cf8962fe62b483b6b59e4e12cce6803d641cbd8e34",
+      "functions": [46473, 46480, 46481, 46573, 46670, 46776, 46777, 46778, 46779, 46827, 46829, 46901],
+      "scope": "Source-derived settings, apply configuration, layout, preview and gesture mapping; not original-runtime image or interaction acceptance."
+    },
+    "nativeGestureRun": {
+      "binarySha256": "0ad88d5736f800d766332fddc50ecccb49a8d489d491baaddd1ca0780bf45c45",
+      "privateVerificationSha256": "2ab6da991af2f7eba3db4619485ff2c1a89721365cb08c8a8f243a3ab61461ed",
+      "exitCode": 0,
+      "operations": ["four owned emote poses", "15px drag yields45degrees", "wheel zoom", "Reset camera", "Reload preserves pose/camera", "portrait700x1000", "landscape700x600 controls/scroll", "Keep editing", "discard returns to Edit Profile"],
+      "avatarCrop": [102, 72, 474, 446],
+      "resetChangedPixels": 0,
+      "reloadChangedPixels": 68,
+      "secondEscapeDismissal": "Failed in this run; retained as regression evidence, fixed and checked in the subsequent run."
+    },
+    "nativeBackRun": {
+      "binarySha256": "129a1f89b277b6661742723d223e27011c9c8e3f9eba484c76218ae3b09cfd89",
+      "privateVerificationSha256": "8abbf3bc3241a5ee4169ba20fc45776d0f6a7f1c3cb23ff54d773ca3496b6b4c",
+      "exitCode": 0,
+      "operations": ["Escape opens dirty confirmation", "second Escape dismisses without losing draft", "Back opens confirmation", "Keep editing retains draft", "discard returns to Edit Profile"]
+    },
+    "bothNativeRuns": {
+      "completeAvatarUnchanged": true,
+      "v4ConfigurationUnchanged": true,
+      "thumbnailCustomizationsUnchanged": true,
+      "recordedSourceAndBinaryUnchangedDuringRun": true,
+      "sessionEnvUnchangedAndMode600": true,
+      "isolatedHome": true,
+      "resourceOverrides": false,
+      "apiDumpExplicitlyMissing": true,
+      "privateImagesModelsAndAccountDataPublished": false
+    },
+    "tests": {
+      "libraryPassedEachFontMode": 161,
+      "libraryIgnored": 15,
+      "photoTests": 10,
+      "parserPassed": 19,
+      "linuxAllTargetsClippy": "passed",
+      "windowsAllTargetsClippyAndBothBinaries": "passed with genuine Clang19.1.1",
+      "androidArm64Api28LibraryClippy": "passed; native photo module remains desktop-only",
+      "beforeFixDragRegressionSha256": "6c3c406a512cae90ab7dbde45fa7b08c20c1397aaf7ad1b910618d2cd1264742",
+      "beforeFixEscapeRegressionSha256": "78cea4e6a0178c1e88ab810d719adaf745e3f0dfcf5dc26cb104979a590d26ef",
+      "libraryLogSha256": "592dc2283c09eb0bf4f32de5eae8c40f16db3f050a5fa87ed5c6a9e3cecef20c",
+      "fallbackLogSha256": "f04eccc72d2d5d79054abd5a8064f8b7ab174e580ac5084c26201c3555b9c56c"
+    },
+    "unverified": ["live accepted photo saving/readback/Profile thumbnail refresh", "original staged emote/camera navigation", "frames/background", "remaining rig/animation/policy variants", "physical touch/trackpad", "authenticated Windows/device/two-account behavior", "full four-page objective"],
+    "webViewOperationsTested": false,
+    "auditedDistStillPreparationOnly": "7b661b58d45d7686ee3de981028b393a8efdc3dd / CI47114532771"
   }
 }

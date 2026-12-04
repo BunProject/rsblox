@@ -277,19 +277,30 @@ pub(crate) fn save_emotes(session: &RobloxSession, emotes: &[Emote]) -> Result<(
     crate::diagnostics::decode::<EmoteUpdate>(response, &format!("{BASE}/v4/avatar"))?.accepted()
 }
 
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct InventoryResponse {
+    data: Vec<InventoryAsset>,
+    next_page_cursor: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct InventoryAsset {
+    asset_id: std::num::NonZeroU64,
+    asset_name: String,
+}
+
 pub(crate) fn inventory(session: &RobloxSession, type_id: u32, type_name: &str, cursor: Option<&str>) -> Result<InventoryPage> {
     let mut url = url::Url::parse(&format!("https://inventory.roblox.com/v2/users/{}/inventory/{type_id}", session.profile.id)).unwrap();
     url.query_pairs_mut().append_pair("limit", "50").append_pair("sortOrder", "Desc");
     if let Some(cursor) = cursor { url.query_pairs_mut().append_pair("cursor", cursor); }
-    let value: Value = session.get(url.as_str())?;
-    let rows = value.get("data").and_then(Value::as_array).ok_or("Roblox returned invalid inventory data.")?;
-    let mut assets = Vec::new();
-    for row in rows {
-        let id = row.get("assetId").and_then(Value::as_u64).ok_or("An inventory item had no asset ID.")?;
-        let name = row.get("name").and_then(Value::as_str).unwrap_or("Unnamed item").to_owned();
-        assets.push(Asset { id, name, asset_type: AssetType { id: type_id, name: type_name.into() }, meta: None });
-    }
-    Ok(InventoryPage { assets, cursor: value.get("nextPageCursor").and_then(Value::as_str).filter(|cursor| !cursor.is_empty()).map(str::to_owned) })
+    let page: InventoryResponse = session.get(url.as_str())?;
+    let assets = page.data.into_iter().map(|asset| Asset {
+        id: asset.asset_id.get(), name: asset.asset_name,
+        asset_type: AssetType { id: type_id, name: type_name.into() }, meta: None,
+    }).collect();
+    Ok(InventoryPage { assets, cursor: page.next_page_cursor.filter(|cursor| !cursor.is_empty()) })
 }
 
 #[derive(Clone, Debug)]
@@ -386,6 +397,19 @@ pub(crate) fn thumbnail_images(keys: &[ImageKey], catalog_size: u16) -> Result<V
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
+
+    #[test]
+    fn owned_inventory_reads_asset_name_and_rejects_missing_identity_at_ingress() {
+        let page: InventoryResponse = serde_json::from_value(json!({"data":[{
+            "assetId":3576686446_u64,"assetName":"Hello","name":"Wrong field"
+        }],"nextPageCursor":"next"})).unwrap();
+        assert_eq!(page.data[0].asset_id.get(), 3576686446);
+        assert_eq!(page.data[0].asset_name, "Hello");
+        assert_eq!(page.next_page_cursor.as_deref(), Some("next"));
+        for row in [json!({"assetId":0,"assetName":"Invalid"}), json!({"assetId":12,"name":"Wrong field"})] {
+            assert!(serde_json::from_value::<InventoryResponse>(json!({"data":[row]})).is_err());
+        }
+    }
 
     #[test]
     fn emote_configurations_serialize_only_slots_and_reject_service_rejections() {

@@ -413,6 +413,7 @@ pub(crate) enum Action {
     Back, Avatar(u64), Experience(u64), Profile(u64), Login,
     SwitchAvatar,
     EditEmotes,
+    #[cfg(not(target_os = "android"))] EditPhoto,
     QrCode,
     #[cfg(not(target_os = "android"))] Report(u64),
     #[cfg(not(target_os = "android"))] Username,
@@ -555,6 +556,9 @@ impl Profile {
         self.user = Some(user);
         self.load_identity(ctx);
     }
+
+    #[cfg(not(target_os = "android"))]
+    pub fn refresh_photo(&mut self, ctx: &egui::Context) { self.load_identity(ctx); }
 
     fn load_identity(&mut self, ctx: &egui::Context) {
         if self.offline { return; }
@@ -1088,7 +1092,7 @@ impl Profile {
         });
     }
 
-    fn show_editor(&mut self, ui: &mut egui::Ui) {
+    fn show_editor(&mut self, ui: &mut egui::Ui) -> Option<Action> {
         ui.set_max_width(640.0);
         ui.label(style::bold(match self.tab {
             Tab::EditBio => "About", Tab::EditDisplayName => "Display Name", _ => "Edit Profile",
@@ -1104,7 +1108,7 @@ impl Profile {
             ui.label(format!("{}/20", self.editor.name_draft.chars().count()));
             if self.editor.name_due.is_some() || self.editor.name_validating || self.editor.saving { ui.spinner(); }
             if ui.add_enabled(!self.offline && !self.editor.saving && self.editor.name_valid, egui::Button::new("Save")).clicked() { self.save_name(ui.ctx()); }
-            return;
+            return None;
         }
         if let Some(error) = &self.editor.error { ui.colored_label(ui.visuals().error_fg_color, error); }
         if self.tab == Tab::EditProfile {
@@ -1139,6 +1143,10 @@ impl Profile {
                 #[cfg(target_os = "android")]
                 let _ = response;
             });
+            #[cfg(not(target_os = "android"))]
+            if ui.add_enabled(!self.offline && !self.editor.loading && !self.editor.username_loading, egui::Button::new("Edit Profile Picture")).clicked() {
+                return Some(Action::EditPhoto);
+            }
             if ui.add_enabled(self.editor.bio.is_some() && !self.editor.username_loading, egui::Button::new("About")).clicked() {
                 self.editor.draft.clone_from(self.editor.bio.as_ref().unwrap());
                 self.editor.error = None;
@@ -1147,9 +1155,9 @@ impl Profile {
             if let Some(bio) = &self.editor.bio { ui.label(bio); }
             if !self.editor.loading && self.editor.bio.is_none()
                 && ui.add_enabled(!self.offline, egui::Button::new("Retry biography")).clicked() { self.load_bio(ui.ctx()); }
-            return;
+            return None;
         }
-        if self.editor.bio.is_none() { return; }
+        self.editor.bio.as_ref()?;
         ui.label("Tell us about yourself.");
         let changed = ui.add_enabled(!self.editor.saving, egui::TextEdit::multiline(&mut self.editor.draft)
             .desired_width(f32::INFINITY).desired_rows(4).hint_text("Write about yourself")).changed();
@@ -1161,6 +1169,7 @@ impl Profile {
         }
         if ui.add_enabled(!self.offline && !self.editor.saving, egui::Button::new("Save")).clicked() { self.save_bio(ui.ctx()); }
         if self.editor.saving { ui.spinner(); }
+        None
     }
 
     fn show_confirmation(&mut self, ctx: &egui::Context) {
@@ -2053,7 +2062,8 @@ impl Profile {
             return self.show_header(ui, session).or(action);
         }
         if matches!(self.tab, Tab::EditProfile | Tab::EditBio | Tab::EditDisplayName) {
-            self.show_editor(ui);
+            let editor_action = self.show_editor(ui);
+            if editor_action.is_some() { return editor_action; }
             #[cfg(not(target_os = "android"))]
             if self.tab == Tab::EditProfile && self.editor.username_ready && action.is_none() {
                 self.editor.username_ready = false;

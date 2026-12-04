@@ -102,6 +102,12 @@ GET v4/avatar?selectionTypes=3 取得實際配置；使用者 Save 才 PATCH v4/
 
 Closeup 計算已依原版 #46493／#46495／#46497與 Thumbnailing Camera／CFrame／CharacterUtility：從實際 Head朝向及頭部配件包圍盒取景、在頭底裁去垂掛配件、排除背部等非頭部配件，使用1.1邊距、70度 viewport與真正cutout FOV／偏移，並限制距離0.5–2.5／旋轉±60度。針對索引／default／無序time、姿勢求解與臉部重設、配件裁界、非置中投影與clamp測試通過。實際唯讀 CLI確認同一外觀與session檔未變；這只證明產品定格／矩陣計算，仍不算已渲染照片頁、FullBody、互動相機、返回／草稿隔離或照片儲存完成。
 
+### Profile 照片：原生編輯頁與草稿導覽（真實存檔仍待驗證）
+
+桌面 Edit Profile Picture 已接實際 native rig／材質／衣物／skin、原版 authored thumbnail pose、擁有表情的圖片／分頁／重試、圓形 Closeup、二次曲線縮放、旋轉與獨立照片草稿。儲存只送 Closeup／FullBody 兩項 UpdateThumbnailCustomizations，必須 accepted 且 fresh readback 相符才更新 baseline／刷新 Profile；驗證失敗保留草稿並鎖定 Save 至 Reload。原版 staged emote／camera、frame／背景、各 rig／動畫／政策與實際 accepted save 尚未完成；不把這次頁面接線勾成完整 Profile。
+
+實際 Linux 以四個擁有表情、15px→45度拖曳、滾輪／Reset／Reload、700×1000直向／700×600橫向與控制區捲動、Keep editing／Discard 返回驗證。Reset 取景區逐像素一致；Reload 保留鏡頭／pose，但有68像素差異，不宣稱完全相同。另先重現第二次 Escape 無法關閉確認框，回歸先失敗再修正，修正版 native 已確認關閉且草稿不變。兩輪退出0，完整 Avatar、v4 configuration、thumbnail customizations、binary／source 與600權限env前後皆相同；使用隔離HOME、無資源覆寫、明確缺失API dump。最新返回流程 binary為129a1f89…，私有 verification 保留各 source hash。兩字型各161項／15有意略過，其中10項照片控制器／輸入測試；沒有按照片Save／PATCH、操作WebView或驗證實機。已核對的 dist 仍為7b661b5前置資源包，不包含新照片編輯頁。
+
 
 ### 當前執行項目：社交列表與連續瀏覽
 

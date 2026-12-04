@@ -34,6 +34,8 @@ rfd = { version = "0.15", default-features = false, features = ["xdg-portal", "a
 wry = "0.58.2"
 rustudio-core = { path = "upstream/crates/rustudio-core" }
 rustudio-engine = { path = "upstream/crates/rustudio-engine" }
+rustudio-player = { path = "upstream/crates/rustudio-player" }
+rustudio-render = { path = "upstream/crates/rustudio-render" }
 rbx_dom_weak = "4"
 rbx_binary = "3"
 zip = { version = "8", default-features = false, features = ["deflate"] }

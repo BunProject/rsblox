@@ -92,15 +92,16 @@ See [build instructions](docs/BUILDING.md) for toolchain versions, local builds,
 - Avatar wardrobe/inventory, equipped items, R6/R15, body scale/skin tone, accessory adjustments, layered-clothing metadata, and saved-character management.
 - Native Profile **Edit Emotes** → eight emote slots, owned inventory, local assignment/removal, separate Save/Discard and verified-readback acceptance, without discarding body/clothing drafts.
 - Native textured/depth-tested 3D saved-avatar and unsaved-draft rendering with drag-to-orbit, scroll/pinch zoom, Reset view and real service-rendered 2D previews.
+- Desktop Profile **Edit Profile Picture** → genuine native posed avatar, owned-emote thumbnails, circular Closeup camera, independent photo draft, Reload, Reset camera and guarded Back/discard. Saving requires an accepted response and matching fresh readback; live photo-save acceptance remains unverified.
 
 Home no longer has a fixed game list or fabricated Continue history. Signed-in Home requests Roblox's Omni discovery feed, preserving returned collection titles, experience order and page tokens. Continue appears only when Roblox returns it. Signed-out Home browses public Charts collections, without pretending they are personal history/recommendations. Charts uses the actual Charts service, not a local player-count sort. See All stays within its selected collection. Online search uses Roblox's blended search service and renders its Game groups in server order; typing retrieves real legacy suggestions without replacing the last confirmed results. Offline search filters the loaded feed. User/Text groups, SDUI autocomplete/results, history and search pagination are not implemented. API failures remain visible instead of falling back to a curated selection.
 
-**Not connected yet:** party/chat, notifications, account balances, and game launching. Play and Join stay disabled. The viewer renders Roblox's saved-state or draft-render OBJ/MTL export, not an animated local rig. Profile photo camera/emote/save and background editing remain incomplete. Native emote-slot assignment is connected, but animated emote preview and actual user-authorized save verification remain pending. Original-client pixel parity remains unverified.
+**Not connected yet:** party/chat, notifications, account balances, and game launching. Play and Join stay disabled. The general Avatar viewer uses Roblox's saved-state or draft-render OBJ/MTL export; the desktop Profile photo editor instead uses the real native rig/material/skin pipeline. The original staged photo flow, frame/background editing and live photo-save acceptance remain incomplete. Native emote-slot assignment is connected, but its animated preview and actual user-authorized save verification remain pending. Original-client pixel parity remains unverified.
 
 See the [Windows UI parity audit](docs/UI-PARITY.md) for the all-page/state inventory, concrete implementation differences and evidence still required before claiming original-client parity.
 The active implementation order and checklists are maintained in [PLAN.md](docs/PLAN.md): Profile, experience details, Connections, then Avatar; miscellaneous UI follows these core destinations.
 
-The upstream `upstream/` source remains unchanged. rsblox now links `rustudio-account` for its browser login flow and profile type; it does not yet integrate the game runtime.
+The upstream `upstream/` source remains unchanged. rsblox links its account flow/types and native avatar preparation, rig and rendering pipeline; it does not yet integrate live game joining or runtime sessions.
 
 ## Log in and edit your avatar
 

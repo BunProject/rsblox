@@ -762,7 +762,7 @@ impl AvatarEditor {
     }
 }
 
-fn item_card(ui: &mut egui::Ui, name: &str, texture: Option<&egui::TextureHandle>, selected: bool, width: f32) -> egui::Response {
+pub(super) fn item_card(ui: &mut egui::Ui, name: &str, texture: Option<&egui::TextureHandle>, selected: bool, width: f32) -> egui::Response {
     let (rect, response) = ui.allocate_exact_size(Vec2::new(width, width + 50.0), Sense::click());
     let cover = Rect::from_min_size(rect.min, Vec2::splat(width));
     ui.painter().rect_filled(cover, 9, style::colors(ui.ctx()).hover);
